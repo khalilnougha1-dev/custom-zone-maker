@@ -33,3 +33,7 @@
 ## External follow-up
 
 - Publish web changes, then build/install a new APK for its added camera declaration. Physical phone and Windows/macOS build execution require the user's device.
+## Offline
+
+- [x] Replace the hand-written offline worker with a generated one that stores every page's code; verified signed-in on a local production build with the network off (home, sale, products, inventory, new purchase, sync log open).
+- [ ] Page data is stored only for pages opened once online; a first-time offline launch still needs internet. Not changed.

@@ -72,11 +72,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   useEffect(() => {
-    if ("serviceWorker" in navigator && import.meta.env.PROD) {
-      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((registration) => {
-        void registration.update();
-      }).catch(() => {});
-    }
+    void import("@/lib/register-sw").then((m) => m.registerOfflineWorker()).catch(() => {});
     import("@/lib/native-bluetooth")
       .then((m) => m.installNativeBluetooth())
       .catch(() => {});
