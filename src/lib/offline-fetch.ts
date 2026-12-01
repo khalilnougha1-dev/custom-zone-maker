@@ -1,5 +1,6 @@
 // Whole-app offline layer: wraps window.fetch for backend data requests.
 import { addSyncLog, describeRequest } from "./sync-log";
+import { answerFromRows, snapshotPlan } from "./offline-snapshot";
 // - Reads: network first, saved to device; served from device when offline.
 // - Writes while offline: queued on the device, answered locally, replayed in order when online.
 // Must be imported before the backend client is created (see src/router.tsx).
@@ -44,14 +45,75 @@ function cacheKey(u: URL, method: string, body: string | null) {
   return new Request(k.toString());
 }
 
-function currentToken(): string | null {
+function currentSession(): { token: string; uid: string | null } | null {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)!;
-      if (/^sb-.*-auth-token$/.test(k)) return JSON.parse(localStorage.getItem(k) || "{}")?.access_token || null;
+      if (!/^sb-.*-auth-token$/.test(k)) continue;
+      const v = JSON.parse(localStorage.getItem(k) || "{}");
+      if (v?.access_token) return { token: v.access_token, uid: v.user?.id || null };
     }
   } catch { /* ignore */ }
   return null;
+}
+const currentToken = () => currentSession()?.token ?? null;
+
+// Full copies of the account's tables, refreshed after sign-in and whenever the connection returns.
+const SNAP_AT = "sahlapos-snapshot-at";
+const SNAP_EVT = "sahlapos-data-refreshed";
+export const DATA_REFRESHED_EVENT = SNAP_EVT;
+const snapKey = (uid: string, table: string) => new Request(`${location.origin}/__snapshot/${uid}/${table}`);
+const savedAt = (r: Response) => Number(r.headers.get("x-saved-at") || 0);
+let refreshing = false;
+let refreshWanted = false;
+
+async function snapshotAnswer(u: URL): Promise<{ rows: any[]; at: number } | null> {
+  const uid = currentSession()?.uid;
+  if (!uid || u.pathname.includes("/rpc/")) return null;
+  const hit = await (await caches.open(DATA_CACHE)).match(snapKey(uid, tableOf(u)));
+  if (!hit) return null;
+  const rows = answerFromRows(await hit.json(), u.searchParams);
+  return rows ? { rows, at: savedAt(hit) } : null;
+}
+
+function otherQueueBusy() {
+  try { return JSON.parse(localStorage.getItem("sahlapos-offline-queue") || "[]").length > 0; } catch { return false; }
+}
+
+/** Download the account's data so every page has it offline. Waits until queued changes are sent. */
+export async function refreshSnapshots(force = false): Promise<boolean> {
+  if (refreshing || !navigator.onLine || !origFetch || readQ().length || otherQueueBusy()) return false;
+  const s = currentSession();
+  if (!s?.uid) return false;
+  const stamp = `${SNAP_AT}:${s.uid}`;
+  if (!force && Date.now() - Number(localStorage.getItem(stamp) || 0) < 10 * 60_000) return false;
+  refreshing = true;
+  try {
+    const base = import.meta.env.VITE_SUPABASE_URL as string;
+    const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
+    const cache = await caches.open(DATA_CACHE);
+    for (const { table, query } of snapshotPlan(s.uid)) {
+      const rows: any[] = [];
+      let ok = true;
+      for (let page = 0; page < 5; page++) {
+        const res = await origFetch(`${base}/rest/v1/${table}?${query}`, {
+          headers: { apikey, authorization: `Bearer ${s.token}`, "Range-Unit": "items", Range: `${page * 1000}-${page * 1000 + 999}` },
+        });
+        if (!res.ok) { ok = false; break; }
+        const part = await res.json();
+        rows.push(...part);
+        if (part.length < 1000) break;
+      }
+      if (ok) {
+        await cache.put(snapKey(s.uid, table), new Response(JSON.stringify(rows), {
+          headers: { "Content-Type": "application/json", "x-saved-at": String(Date.now()) },
+        }));
+      }
+    }
+    localStorage.setItem(stamp, String(Date.now()));
+    return true;
+  } catch { return false; }
+  finally { refreshing = false; }
 }
 
 /** Add rows written offline to cached list responses so they show immediately. */
@@ -83,6 +145,14 @@ async function fromCache(u: URL, method: string, body: string | null, h: Record<
   try {
     const c = await caches.open(DATA_CACHE);
     const hit = await c.match(cacheKey(u, method, body));
+    const snap = method === "POST" ? null : await snapshotAnswer(u).catch(() => null);
+    if (snap && (!hit || snap.at > savedAt(hit))) {
+      const rows = mergePending(u, snap.rows) as any[];
+      const range = { "Content-Range": rows.length ? `0-${rows.length - 1}/${rows.length}` : "*/0" };
+      if (method === "HEAD") return json(null, 200, range);
+      if ((h["accept"] || "").includes("vnd.pgrst.object")) return rows.length === 1 ? json(rows[0]) : json(null, 406);
+      return json(rows, 200, range);
+    }
     if (hit) {
       if (method === "HEAD") return new Response(null, { status: hit.status, headers: hit.headers });
       const text = await hit.text();
@@ -167,7 +237,9 @@ export function installOfflineFetch() {
         const copy = res.clone();
         caches.open(DATA_CACHE).then(async (c) => {
           const text = method === "HEAD" ? null : await copy.text();
-          await c.put(cacheKey(u, method, body), new Response(text, { status: copy.status, headers: copy.headers }));
+          const headers = new Headers(copy.headers);
+          headers.set("x-saved-at", String(Date.now()));
+          await c.put(cacheKey(u, method, body), new Response(text, { status: copy.status, headers }));
         }).catch(() => {});
       }
       return res;
@@ -176,8 +248,17 @@ export function installOfflineFetch() {
     }
   };
 
-  const go = () => { flushFetchQueue().then((n) => { if (n) window.dispatchEvent(new CustomEvent("sahlapos-synced", { detail: n })); }); };
-  window.addEventListener("online", go);
+  const go = async () => {
+    const n = await flushFetchQueue();
+    if (n) window.dispatchEvent(new CustomEvent("sahlapos-synced", { detail: n }));
+    // After reconnecting (or sending changes) pull the latest data; otherwise at most every 10 minutes.
+    const force = refreshWanted || n > 0;
+    if (await refreshSnapshots(force)) {
+      refreshWanted = false;
+      if (force) window.dispatchEvent(new Event(SNAP_EVT));
+    }
+  };
+  window.addEventListener("online", () => { refreshWanted = true; void go(); });
   setInterval(go, 30_000);
   setTimeout(go, 3000);
 }

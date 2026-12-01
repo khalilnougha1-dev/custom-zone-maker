@@ -69,9 +69,15 @@ export function PosLayout({ title, children, actions }: { title: string; childre
       if (cancelled) return;
       // الحساب حُذف نهائيا من طرف المسؤول — أخرجه من التطبيق
       if (!error && !data && navigator.onLine) {
-        await supabase.auth.signOut();
-        navigate({ to: "/login" });
-        return;
+        // تأكيد من الخادم نفسه: ضعف الشبكة يعطي نفس النتيجة الفارغة ولا يجب أن يُخرج المستخدم
+        const { data: live, error: liveError } = await supabase.auth.getUser();
+        if (cancelled) return;
+        const status = (liveError as { status?: number } | null)?.status ?? 0;
+        if (!live.user && status >= 400 && status < 500) {
+          await supabase.auth.signOut();
+          navigate({ to: "/login" });
+          return;
+        }
       }
       setBanned(!!data?.is_banned);
       setLocked(!data?.subscription_expires_at || new Date(data.subscription_expires_at).getTime() <= Date.now() || data.subscription_status === "expired");

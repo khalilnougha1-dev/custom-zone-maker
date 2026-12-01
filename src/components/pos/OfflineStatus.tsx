@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
 import { History } from "lucide-react";
 import { isOnline, isSyncing, onQueueChange, pendingCount, startAutoSync, syncNow } from "@/lib/offline-store";
-import { FETCH_QUEUE_EVENT, fetchQueueCount, flushFetchQueue } from "@/lib/offline-fetch";
+import { DATA_REFRESHED_EVENT, FETCH_QUEUE_EVENT, fetchQueueCount, flushFetchQueue } from "@/lib/offline-fetch";
 
 let toastBound = false;
 
@@ -18,6 +18,7 @@ export function OfflineStatus() {
     if (!toastBound) {
       toastBound = true;
       window.addEventListener("sahlapos-synced", (e: any) => toast.success(`تمت مزامنة ${e.detail} تعديل محفوظ`));
+      window.addEventListener(DATA_REFRESHED_EVENT, () => toast.success("تم تحميل آخر التحديثات على هذا الجهاز"));
     }
     const rerender = () => force((n) => n + 1);
     const off = onQueueChange(rerender);
