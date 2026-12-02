@@ -13,6 +13,7 @@ import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 import { BiometricAuthButton } from "@/components/auth/BiometricAuthButton";
 import { supabase } from "@/integrations/supabase/client";
 import { isAppLocked, unlockApp } from "@/lib/biometric-auth";
+import { getDeviceSession } from "@/lib/device-session";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
@@ -44,8 +45,9 @@ function LoginPage() {
     if (new URLSearchParams(window.location.search).get("oauth") === "failed") {
       toast.error("تعذّر إكمال تسجيل الدخول. أعد المحاولة.");
     }
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session && !isAppLocked()) navigate({ to: "/dashboard" });
+    // The account saved on the phone opens the app directly, also offline.
+    void getDeviceSession().then((session) => {
+      if (session && !isAppLocked()) navigate({ to: "/dashboard", replace: true });
     });
   }, [navigate]);
 
@@ -101,7 +103,7 @@ function LoginPage() {
             </form>
 
             <SocialAuthButtons />
-            <BiometricAuthButton />
+            <BiometricAuthButton autoStartWhenLocked />
 
             <p className="mt-6 text-center text-sm text-muted-foreground">
               {t("auth.noAccount")}{" "}

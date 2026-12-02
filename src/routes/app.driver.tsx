@@ -5,14 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { getDeviceSession } from "@/lib/device-session";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/app/driver")({
   beforeLoad: async () => {
     // The parent /app route already verifies the account; the saved session keeps this page opening offline.
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) throw redirect({ to: "/login" });
+    if (!(await getDeviceSession())) throw redirect({ to: "/login" });
   },
   component: DriverPage
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Fingerprint } from "lucide-react";
@@ -6,15 +6,18 @@ import { Button } from "@/components/ui/button";
 import {
   biometricSignIn,
   getBiometricRecord,
+  isAppLocked,
   isBiometricSupported,
   type BiometricRecord,
 } from "@/lib/biometric-auth";
 
-export function BiometricAuthButton() {
+/** autoStartWhenLocked: the app was locked on leaving it, so ask for the fingerprint right away. */
+export function BiometricAuthButton({ autoStartWhenLocked = false }: { autoStartWhenLocked?: boolean }) {
   const navigate = useNavigate();
   const [supported, setSupported] = useState<boolean | null>(null);
   const [record, setRecord] = useState<BiometricRecord | null>(null);
   const [loading, setLoading] = useState(false);
+  const autoStarted = useRef(false);
 
   useEffect(() => {
     isBiometricSupported().then(setSupported).catch(() => setSupported(false));
@@ -39,6 +42,13 @@ export function BiometricAuthButton() {
     }
     navigate({ to: "/app", replace: true });
   };
+
+  useEffect(() => {
+    if (!autoStartWhenLocked || autoStarted.current || supported !== true || !record || !isAppLocked()) return;
+    autoStarted.current = true;
+    void handle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStartWhenLocked, supported, record]);
 
   return (
     <div className="mt-3 space-y-2">

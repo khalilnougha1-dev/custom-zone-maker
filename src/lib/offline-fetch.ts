@@ -1,6 +1,7 @@
 // Whole-app offline layer: wraps window.fetch for backend data requests.
 import { addSyncLog, describeRequest } from "./sync-log";
 import { answerFromRows, snapshotPlan } from "./offline-snapshot";
+import { keepSessionBody, readStoredSession, tokenExpiresAt } from "./stored-session";
 // - Reads: network first, saved to device; served from device when offline.
 // - Writes while offline: queued on the device, answered locally, replayed in order when online.
 // Must be imported before the backend client is created (see src/router.tsx).
@@ -28,6 +29,40 @@ export const fetchQueueCount = () => (typeof localStorage === "undefined" ? 0 : 
 export const FETCH_QUEUE_EVENT = EVT;
 
 const isData = (u: URL) => u.pathname.startsWith("/rest/v1/") && u.hostname.includes("supabase");
+const isTokenRenewal = (u: URL) =>
+  u.hostname.includes("supabase") && u.pathname.endsWith("/auth/v1/token") && u.searchParams.get("grant_type") === "refresh_token";
+
+/** Saved account kept as is while the server cannot be reached (see keepSessionBody). */
+function keepSession(body: string | null): Response | null {
+  let refreshToken: string | null = null;
+  try { refreshToken = JSON.parse(body || "{}").refresh_token ?? null; } catch { /* */ }
+  const kept = keepSessionBody(readStoredSession(), refreshToken);
+  return kept ? new Response(JSON.stringify(kept), { status: 200, headers: { "Content-Type": "application/json", "X-Offline": "1" } }) : null;
+}
+
+let renewing: Promise<string | null> | null = null;
+/** Ask the server for a new access token (through the backend client, so it is saved). */
+function renewToken(): Promise<string | null> {
+  renewing ??= import("@/integrations/supabase/client")
+    .then(({ supabase }) => supabase.auth.refreshSession())
+    .then(({ data }) => {
+      const token = data.session?.access_token;
+      return token && tokenExpiresAt(token) * 1000 > Date.now() ? token : null;
+    })
+    .catch(() => null)
+    .finally(() => { renewing = null; });
+  return renewing;
+}
+
+/** Before sending changes or downloading data: renew the saved token if it really expired. */
+async function freshToken(): Promise<string | null> {
+  const s = readStoredSession();
+  if (!s) return null;
+  if (tokenExpiresAt(s.access_token) * 1000 - Date.now() > 60_000) return s.access_token;
+  await renewToken();
+  const now = readStoredSession();
+  return now && tokenExpiresAt(now.access_token) * 1000 > Date.now() ? now.access_token : null;
+}
 const tableOf = (u: URL) => u.pathname.replace("/rest/v1/", "").split("/")[0];
 
 function hdrs(init?: RequestInit, req?: Request): Record<string, string> {
@@ -46,15 +81,8 @@ function cacheKey(u: URL, method: string, body: string | null) {
 }
 
 function currentSession(): { token: string; uid: string | null } | null {
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)!;
-      if (!/^sb-.*-auth-token$/.test(k)) continue;
-      const v = JSON.parse(localStorage.getItem(k) || "{}");
-      if (v?.access_token) return { token: v.access_token, uid: v.user?.id || null };
-    }
-  } catch { /* ignore */ }
-  return null;
+  const s = readStoredSession();
+  return s ? { token: s.access_token, uid: s.user.id } : null;
 }
 const currentToken = () => currentSession()?.token ?? null;
 
@@ -83,12 +111,15 @@ function otherQueueBusy() {
 /** Download the account's data so every page has it offline. Waits until queued changes are sent. */
 export async function refreshSnapshots(force = false): Promise<boolean> {
   if (refreshing || !navigator.onLine || !origFetch || readQ().length || otherQueueBusy()) return false;
-  const s = currentSession();
-  if (!s?.uid) return false;
-  const stamp = `${SNAP_AT}:${s.uid}`;
+  const uid = currentSession()?.uid;
+  if (!uid) return false;
+  const stamp = `${SNAP_AT}:${uid}`;
   if (!force && Date.now() - Number(localStorage.getItem(stamp) || 0) < 10 * 60_000) return false;
   refreshing = true;
   try {
+    const token = await freshToken();
+    if (!token) return false;
+    const s = { uid, token };
     const base = import.meta.env.VITE_SUPABASE_URL as string;
     const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
     const cache = await caches.open(DATA_CACHE);
@@ -186,8 +217,9 @@ export async function flushFetchQueue(): Promise<number> {
   flushing = true; let n = 0;
   const fails: { label: string; error: string }[] = [];
   try {
+    const fresh = readQ().length ? await freshToken() : null;
     for (const q of readQ()) {
-      const token = currentToken();
+      const token = fresh ?? currentToken();
       const headers = { ...q.headers, ...(token ? { authorization: `Bearer ${token}` } : {}) };
       let res: Response;
       try { res = await origFetch(q.url, { method: q.method, headers, body: q.body }); }
@@ -216,6 +248,20 @@ export function installOfflineFetch() {
     const req = input instanceof Request ? input : undefined;
     let u: URL;
     try { u = new URL(req ? req.url : input.toString(), location.href); } catch { return origFetch(input, init); }
+    if (isTokenRenewal(u)) {
+      const body = typeof init?.body === "string" ? init.body : null;
+      if (!navigator.onLine) { const kept = keepSession(body); if (kept) return kept; }
+      try {
+        const res = await origFetch(input, init);
+        // Server unreachable or failing: a missing answer must not sign the user out.
+        if (res.status >= 500) { const kept = keepSession(body); if (kept) return kept; }
+        return res;
+      } catch (e) {
+        const kept = keepSession(body);
+        if (kept) return kept;
+        throw e;
+      }
+    }
     if (!isData(u)) return origFetch(input, init);
 
     const method = (init?.method || req?.method || "GET").toUpperCase();
@@ -232,7 +278,16 @@ export function installOfflineFetch() {
 
     if (!navigator.onLine) return fromCache(u, method, body, h);
     try {
-      const res = await origFetch(input, init);
+      let res = await origFetch(input, init);
+      // Token kept while offline has really expired: renew it once the server answers, then retry.
+      if (res.status === 401 && !req && tokenExpiresAt(currentToken()) * 1000 <= Date.now() + 30_000) {
+        const token = await renewToken();
+        if (token) {
+          const headers = new Headers(init?.headers);
+          headers.set("authorization", `Bearer ${token}`);
+          res = await origFetch(input, { ...init, headers });
+        }
+      }
       if (res.ok) {
         const copy = res.clone();
         caches.open(DATA_CACHE).then(async (c) => {
@@ -259,6 +314,13 @@ export function installOfflineFetch() {
     }
   };
   window.addEventListener("online", () => { refreshWanted = true; void go(); });
+  // Back in the app with internet: download everything again if the copy is older than 2 minutes.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !navigator.onLine) return;
+    const uid = currentSession()?.uid;
+    if (uid && Date.now() - Number(localStorage.getItem(`${SNAP_AT}:${uid}`) || 0) > 2 * 60_000) refreshWanted = true;
+    void go();
+  });
   setInterval(go, 30_000);
   setTimeout(go, 3000);
 }

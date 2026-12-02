@@ -12,6 +12,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 import { BiometricAuthButton } from "@/components/auth/BiometricAuthButton";
 import { supabase } from "@/integrations/supabase/client";
+import { getDeviceSession } from "@/lib/device-session";
 
 export const Route = createFileRoute("/signup")({
   component: SignupPage,
@@ -47,7 +48,7 @@ function SignupPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    void getDeviceSession().then((session) => {
       if (session) navigate({ to: "/dashboard" });
     });
   }, [navigate]);

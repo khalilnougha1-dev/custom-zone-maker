@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { getDeviceSession } from "@/lib/device-session";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/app/customers")({ component: CustomersPage });
@@ -143,7 +144,7 @@ function CustomerSalesDialog({ customer, onClose, onChanged }: { customer: any; 
     const amt = Number(payAmount);
     if (!amt || amt <= 0) return toast.error("أدخل مبلغًا صحيحًا");
     // Saved session, so a payment can be recorded without internet.
-    const user = (await supabase.auth.getSession()).data.session?.user;
+    const user = (await getDeviceSession())?.user;
     if (!user) return;
     // Decrease balance + log cash movement
     const { error: e1 } = await supabase.from("customers").update({ balance: Number(customer.balance || 0) - amt }).eq("id", customer.id);

@@ -233,8 +233,9 @@ export async function biometricSignIn(): Promise<{ ok: boolean; error?: string }
     }
   }
 
-  const current = await supabase.auth.getSession();
-  if (current.data.session?.user.id === record.userId) {
+  const { getDeviceSession } = await import("./device-session");
+  const current = await getDeviceSession();
+  if (current?.user.id === record.userId) {
     unlockApp();
     return { ok: true };
   }
