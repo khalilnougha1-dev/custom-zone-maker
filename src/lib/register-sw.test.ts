@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { isPreviewHost, legacyCachesToDelete, isGeneratedWorker, offlineReadiness, shouldDropStuckWorker, isUsableOfflinePage, warmPages } from "./register-sw";
+import { isPreviewHost, legacyCachesToDelete, isGeneratedWorker, offlineReadiness, shouldDropStuckWorker, isUsableOfflinePage, warmPages, legacyCacheNames, precachePaths, legacyAssetPlan } from "./register-sw";
 
 test("offline worker stays off in editor previews", () => {
   assert.equal(isPreviewHost("id-preview--c4779272-19cc-4e87-959f-a75116596f33.lovable.app"), true);
@@ -84,4 +84,23 @@ test("online preparation replaces a stale POS page and retains working pages whe
       else Reflect.deleteProperty(globalThis, name);
     }
   }
+});
+
+test("the old worker's own storage is found by its newest version", () => {
+  assert.deepEqual(legacyCacheNames(["sahlapos-v9-shell", "sahlapos-v12-shell", "sahlapos-v12-assets", "workbox-precache-v2-x"]), { shell: "sahlapos-v12-shell", assets: "sahlapos-v12-assets" });
+  assert.equal(legacyCacheNames(["workbox-precache-v2-x"]), null);
+});
+
+test("page-code addresses are read from the new worker script", () => {
+  const script = 'e.precacheAndRoute([{url:"assets/app-1.js",revision:null},{url:"favicon.png",revision:"a"},{url:"assets/app-1.js",revision:null}])';
+  assert.deepEqual(precachePaths(script), ["/assets/app-1.js", "/favicon.png"]);
+});
+
+test("the old worker drops older page code, keeps pictures and gets the current page code", () => {
+  const plan = legacyAssetPlan(
+    ["/assets/old-1.js", "/assets/pos-2.js", "/icons/icon-192.png", "/sw.js?g=1&list=5", "/app/pos"],
+    ["/assets/pos-2.js", "/assets/home-3.js", "/favicon.png"],
+  );
+  assert.deepEqual(plan.remove, ["/assets/old-1.js", "/sw.js?g=1&list=5", "/app/pos"]);
+  assert.deepEqual(plan.add, ["/assets/home-3.js"]);
 });

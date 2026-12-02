@@ -76,11 +76,117 @@ async function legacyStartPageStored(): Promise<boolean> {
   return false;
 }
 
+// --- Previous hand-written worker kept as a working fallback -----------------------------------
+// That worker answers a navigation without internet from its "-shell" cache (the page itself,
+// then /app, then /) and page code from its "-assets" cache, and otherwise shows a bare
+// "Offline" page. On a phone where the generated worker cannot take over, the app fills those
+// caches with the current version so the old worker can still open every page offline.
+
+export function legacyCacheNames(cacheNames: string[]): { shell: string; assets: string } | null {
+  const versions = cacheNames.flatMap((n) => {
+    const m = /^sahlapos-v(\d+)-(?:shell|assets)$/.exec(n);
+    return m ? [Number(m[1])] : [];
+  });
+  if (!versions.length) return null;
+  const v = `sahlapos-v${Math.max(...versions)}`;
+  return { shell: `${v}-shell`, assets: `${v}-assets` };
+}
+
+// Page-code addresses listed in the generated worker script.
+export function precachePaths(script: string): string[] {
+  return [...new Set([...script.matchAll(/url:"([^"]+)"/g)].map((m) => `/${(m[1] ?? "").replace(/^\//, "")}`))];
+}
+
+// Which stored files of the old worker belong to older versions (freeing space on full phones)
+// and which current page-code files it still lacks. Pictures outside /assets/ are kept.
+export function legacyAssetPlan(storedPaths: string[], currentPaths: string[]): { remove: string[]; add: string[] } {
+  const current = new Set(currentPaths);
+  const stored = new Set(storedPaths);
+  const keepPicture = (p: string) => !p.startsWith("/assets/") && /\.(png|jpe?g|svg|webp|ico|woff2?|ttf)$/i.test(p);
+  return {
+    remove: storedPaths.filter((p) => !current.has(p) && !keepPicture(p)),
+    add: currentPaths.filter((p) => p.startsWith("/assets/") && !stored.has(p)),
+  };
+}
+
+function legacyWorkerInCharge(): boolean {
+  const script = navigator.serviceWorker.controller?.scriptURL;
+  return !!script && new URL(script).pathname === SW_PATH && !isGeneratedWorker(script);
+}
+
+async function currentPagePaths(): Promise<string[]> {
+  // A unique address: the old worker keeps every .js it serves and would answer from an old copy.
+  const res = await fetch(`${GENERATED_SW}&list=${Date.now()}`, { cache: "no-store" });
+  return res.ok ? precachePaths(await res.text()) : [];
+}
+
+async function cachedPaths(cache: Cache): Promise<string[]> {
+  return (await cache.keys()).map((r) => {
+    const u = new URL(r.url);
+    return `${u.pathname}${u.search}`;
+  });
+}
+
+// Frees space taken by older versions so the new worker's download fits.
+async function pruneLegacyAssets(current: string[]) {
+  const names = legacyCacheNames(await caches.keys());
+  if (!names || !current.length) return;
+  const assets = await caches.open(names.assets);
+  const { remove } = legacyAssetPlan(await cachedPaths(assets), current);
+  await Promise.allSettled(remove.map((p) => assets.delete(p)));
+}
+
+// Stores the current pages and page code where the old worker looks for them; returns whether
+// every page the app needs can now open offline through it.
+async function fillLegacyWorker(current: string[]): Promise<boolean> {
+  const names = legacyCacheNames(await caches.keys());
+  if (!names || !current.length) return false;
+  const shell = await caches.open(names.shell);
+  const assets = await caches.open(names.assets);
+  const pages = [...new Set(["/login", "/", ...APP_PATHS, window.location.pathname])];
+  for (let i = 0; i < pages.length; i += 6) {
+    await Promise.all(pages.slice(i, i + 6).map(async (path) => {
+      try {
+        const res = await fetch(path, { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+        if (await isUsableOfflinePage(res)) await shell.put(path, res);
+      } catch {
+        // Keep the previous page on a weak connection.
+      }
+    }));
+  }
+  const { remove, add } = legacyAssetPlan(await cachedPaths(assets), current);
+  await Promise.allSettled(remove.map((p) => assets.delete(p)));
+  for (let i = 0; i < add.length; i += 6) {
+    await Promise.all(add.slice(i, i + 6).map(async (path) => {
+      try {
+        const res = await fetch(path, { cache: "no-store" });
+        if (res.ok) await assets.put(path, res);
+      } catch {
+        // Picked up again on the next launch.
+      }
+    }));
+  }
+  const missing = legacyAssetPlan(await cachedPaths(assets), current).add.length;
+  const pagesOk = (await Promise.all(
+    ["/login", "/app", "/app/pos", "/app/products"].map(async (p) => isUsableOfflinePage(await shell.match(p))),
+  )).every(Boolean);
+  return pagesOk && missing === 0;
+}
+
+async function storageNote(): Promise<string> {
+  try {
+    const e = await navigator.storage?.estimate?.();
+    if (!e?.quota) return "";
+    return ` ${Math.round((e.usage ?? 0) / 1e6)}/${Math.round(e.quota / 1e6)}MB`;
+  } catch {
+    return "";
+  }
+}
+
 // Counts the page-code files this device cannot download, to explain a failed preparation.
 async function unreachableFiles(): Promise<string> {
   try {
-    const script = await (await fetch(SW_PATH, { cache: "no-store" })).text();
-    const urls = [...script.matchAll(/url:"([^"]+)"/g)].map((m) => `/${m[1] ?? ""}`);
+    const urls = await currentPagePaths();
     const bad: string[] = [];
     for (let i = 0; i < urls.length; i += 8) {
       await Promise.all(
@@ -222,6 +328,9 @@ async function run() {
       return setStatus("off");
     }
     setStatus("preparing");
+    const legacyInCharge = legacyWorkerInCharge() && navigator.onLine;
+    const current = legacyInCharge ? await currentPagePaths().catch(() => []) : [];
+    if (legacyInCharge) await pruneLegacyAssets(current).catch(() => {});
     let registration = await navigator.serviceWorker.register(GENERATED_SW, { updateViaCache: "none" });
     watch(registration);
     // On a weak connection the download can fail; the next launch resumes it.
@@ -242,10 +351,13 @@ async function run() {
     );
     if (generated) await warmPages(registration);
     const active = generated;
+    // The new worker could not take over on this device: make the old one open every page.
+    const legacyReady = !generated && legacyWorkerInCharge() && navigator.onLine
+      && await fillLegacyWorker(current.length ? current : await currentPagePaths()).catch(() => false);
     const result = await measureReadiness(registration, generated);
-    if (result === "ready") setStatus("ready");
+    if (result === "ready" || legacyReady) setStatus("ready");
     else if (!navigator.onLine) setStatus("preparing");
-    else setStatus("failed", active ? "pages" : `install${dropped ? "+" : ""} ${await unreachableFiles()}`);
+    else setStatus("failed", active ? "pages" : `install${dropped ? "+" : ""} ${await unreachableFiles()}${await storageNote()}`);
   } catch {
     // Offline support is optional; the app keeps working online.
     setStatus("failed", "error");
