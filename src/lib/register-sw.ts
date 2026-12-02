@@ -42,6 +42,27 @@ async function unregisterAppWorkers() {
   );
 }
 
+// Resolves true once the newest worker is the active one, false when its install failed.
+function newestWorkerActive(registration: ServiceWorkerRegistration): Promise<boolean> {
+  const worker = registration.installing ?? registration.waiting;
+  if (!worker) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const check = () => {
+      if (worker.state === "activated") resolve(true);
+      else if (worker.state === "redundant") resolve(false);
+    };
+    worker.addEventListener("statechange", check);
+    check();
+  });
+}
+
+// Caches of the previous hand-written worker. That worker answers "Offline" once they are gone,
+// so they are dropped only after the generated worker (the only one with a precache) took over.
+export function legacyCachesToDelete(cacheNames: string[], generatedWorkerActive: boolean): string[] {
+  if (!generatedWorkerActive || !cacheNames.some((n) => /precache-v\d+-/.test(n))) return [];
+  return cacheNames.filter((n) => /^sahlapos-v\d+-/.test(n));
+}
+
 async function warmPages(registration: ServiceWorkerRegistration) {
   if (!navigator.onLine) return;
   const cache = await caches.open(`workbox-runtime-${registration.scope}`);
@@ -57,9 +78,6 @@ async function warmPages(registration: ServiceWorkerRegistration) {
       // Best effort: the page is stored the next time it is opened online.
     }
   }
-  // Caches left by the previous hand-written worker.
-  const names = await caches.keys();
-  await Promise.allSettled(names.filter((n) => /^sahlapos-v\d+-/.test(n)).map((n) => caches.delete(n)));
 }
 
 export async function registerOfflineWorker() {
@@ -76,7 +94,14 @@ export async function registerOfflineWorker() {
     }
     await navigator.serviceWorker.register(SW_PATH, { updateViaCache: "none" });
     const registration = await navigator.serviceWorker.ready;
-    await warmPages(registration);
+    // A phone that still runs the previous worker gets the new one here; on a weak connection
+    // its download can fail, and the next launch resumes it.
+    await registration.update().catch(() => {});
+    const active = await newestWorkerActive(registration);
+    await Promise.allSettled(
+      legacyCachesToDelete(await caches.keys(), active).map((n) => caches.delete(n)),
+    );
+    if (active) await warmPages(registration);
   } catch {
     // Offline support is optional; the app keeps working online.
   }

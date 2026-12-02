@@ -19,7 +19,9 @@ export default defineConfig({
         devOptions: { enabled: false },
         workbox: {
           // Every page's code is stored on the device so any screen opens without internet.
-          globPatterns: ["**/*.{js,css,woff2,png,webp,svg,ico,jpg,webmanifest}"],
+          // Images stay out: one failed file aborts the whole install, and 5 MB of pictures made
+          // it fail on weak mobile connections. They are stored when first shown instead.
+          globPatterns: ["**/*.{js,css,woff2,webmanifest}", "icons/*.png", "favicon.png"],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           navigateFallback: null,
           cleanupOutdatedCaches: true,
@@ -36,6 +38,13 @@ export default defineConfig({
               urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),
               handler: "CacheFirst",
               options: { cacheName: "sahlapos-hashed-assets" },
+            },
+            {
+              // Uploaded pictures such as the logo live outside /assets/ and never change.
+              urlPattern: ({ request, url, sameOrigin }) =>
+                sameOrigin && request.destination === "image" && url.pathname.startsWith("/__l5e/assets-v1/"),
+              handler: "CacheFirst",
+              options: { cacheName: "sahlapos-uploaded-images" },
             },
           ],
         },

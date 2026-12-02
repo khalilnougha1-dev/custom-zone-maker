@@ -38,3 +38,4 @@
 - [x] Replace the hand-written offline worker with a generated one that stores every page's code; verified signed-in on a local production build with the network off (home, sale, products, inventory, new purchase, sync log open).
 - [ ] Page data is stored only for pages opened once online; a first-time offline launch still needs internet. Not changed.
 - [x] Copy the account's tables to the device after sign-in and on reconnect so pages never opened online show data offline; verified signed-in with the backend cut (suppliers, inventory, home counts) and the refresh message on reconnect. Reports with joins (profits) still need a prior online visit.
+- [x] Bare "Offline" screen on a phone still running the previous worker: its stored pages were removed before the new worker finished installing. Old files are now kept until the new worker is active, and the install no longer downloads images (7 MB → about 2 MB).
