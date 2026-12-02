@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { isPreviewHost, legacyCachesToDelete } from "./register-sw";
+import { isPreviewHost, legacyCachesToDelete, offlineReadiness } from "./register-sw";
 
 test("offline worker stays off in editor previews", () => {
   assert.equal(isPreviewHost("id-preview--c4779272-19cc-4e87-959f-a75116596f33.lovable.app"), true);
@@ -18,4 +18,11 @@ test("old offline files are kept until the new offline worker has taken over", (
   assert.deepEqual(legacyCachesToDelete(old, true), []);
   assert.deepEqual(legacyCachesToDelete([...old, "workbox-precache-v2-https://pos.sahlapay.dz/"], false), []);
   assert.deepEqual(legacyCachesToDelete([...old, "workbox-precache-v2-https://pos.sahlapay.dz/", "sahlapos-hashed-assets"], true), old);
+});
+
+test("the app is reported ready for offline use only when everything it needs is on the device", () => {
+  assert.equal(offlineReadiness({ workerActive: true, hasPrecache: true, hasStartPage: true }), "ready");
+  assert.equal(offlineReadiness({ workerActive: false, hasPrecache: true, hasStartPage: true }), "preparing");
+  assert.equal(offlineReadiness({ workerActive: true, hasPrecache: false, hasStartPage: true }), "preparing");
+  assert.equal(offlineReadiness({ workerActive: true, hasPrecache: true, hasStartPage: false }), "preparing");
 });

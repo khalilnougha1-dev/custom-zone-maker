@@ -72,7 +72,20 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   useEffect(() => {
-    void import("@/lib/register-sw").then((m) => m.registerOfflineWorker()).catch(() => {});
+    let stopOfflineNotice: (() => void) | undefined;
+    void import("@/lib/register-sw")
+      .then((m) => {
+        // Tell the user once when the device holds everything needed to open without internet.
+        const notify = () => {
+          if (m.offlineStatus() !== "ready" || localStorage.getItem("sahlapos-offline-ready-shown")) return;
+          localStorage.setItem("sahlapos-offline-ready-shown", "1");
+          void import("sonner").then(({ toast }) => toast.success("التطبيق جاهز الآن للعمل بدون إنترنت"));
+        };
+        window.addEventListener(m.OFFLINE_STATUS_EVENT, notify);
+        stopOfflineNotice = () => window.removeEventListener(m.OFFLINE_STATUS_EVENT, notify);
+        return m.registerOfflineWorker();
+      })
+      .catch(() => {});
     import("@/lib/native-bluetooth")
       .then((m) => m.installNativeBluetooth())
       .catch(() => {});
@@ -96,6 +109,7 @@ function RootComponent() {
       .catch(() => {});
     return () => {
       void appStateListener?.remove();
+      stopOfflineNotice?.();
     };
   }, []);
 

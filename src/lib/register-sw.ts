@@ -80,8 +80,47 @@ async function warmPages(registration: ServiceWorkerRegistration) {
   }
 }
 
-export async function registerOfflineWorker() {
-  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+export type OfflineStatus = "off" | "preparing" | "ready" | "failed";
+export const OFFLINE_STATUS_EVENT = "sahlapos-offline-status";
+
+// The app opens without internet only when the generated worker is in charge, its page code is
+// fully stored and the page the app starts on is stored too.
+export function offlineReadiness(s: { workerActive: boolean; hasPrecache: boolean; hasStartPage: boolean }): OfflineStatus {
+  return s.workerActive && s.hasPrecache && s.hasStartPage ? "ready" : "preparing";
+}
+
+let status: OfflineStatus = "preparing";
+export function offlineStatus(): OfflineStatus {
+  return status;
+}
+function setStatus(next: OfflineStatus) {
+  status = next;
+  window.dispatchEvent(new Event(OFFLINE_STATUS_EVENT));
+}
+
+async function measureReadiness(registration: ServiceWorkerRegistration, workerActive: boolean) {
+  const names = await caches.keys();
+  const runtime = await caches.open(`workbox-runtime-${registration.scope}`);
+  return offlineReadiness({
+    workerActive,
+    hasPrecache: names.some((n) => /precache-v\d+-/.test(n)),
+    hasStartPage: !!(await runtime.match("/login")),
+  });
+}
+
+let running: Promise<void> | null = null;
+
+// `reset` drops the installed worker first: the way out for a phone stuck on an older one.
+export function registerOfflineWorker(reset = false): Promise<void> {
+  running ??= run(reset).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function run(reset: boolean) {
+  if (typeof window === "undefined") return;
+  if (!("serviceWorker" in navigator)) return setStatus("off");
   const refused =
     !import.meta.env.PROD ||
     inIframe() ||
@@ -90,8 +129,10 @@ export async function registerOfflineWorker() {
   try {
     if (refused) {
       await unregisterAppWorkers();
-      return;
+      return setStatus("off");
     }
+    setStatus("preparing");
+    if (reset && navigator.onLine) await unregisterAppWorkers();
     await navigator.serviceWorker.register(SW_PATH, { updateViaCache: "none" });
     const registration = await navigator.serviceWorker.ready;
     // A phone that still runs the previous worker gets the new one here; on a weak connection
@@ -102,7 +143,10 @@ export async function registerOfflineWorker() {
       legacyCachesToDelete(await caches.keys(), active).map((n) => caches.delete(n)),
     );
     if (active) await warmPages(registration);
+    const result = await measureReadiness(registration, active);
+    setStatus(result === "ready" ? "ready" : navigator.onLine ? "failed" : "preparing");
   } catch {
     // Offline support is optional; the app keeps working online.
+    setStatus("failed");
   }
 }

@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, XCircle, Trash2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, XCircle, Trash2, Loader2, WifiOff, RefreshCw } from "lucide-react";
 import { clearSyncLog, readSyncLog, type SyncEntry } from "@/lib/sync-log";
+import { OFFLINE_STATUS_EVENT, offlineStatus, registerOfflineWorker, type OfflineStatus } from "@/lib/register-sw";
 
 export const Route = createFileRoute("/app/sync-log")({
   head: () => ({
@@ -16,6 +17,38 @@ export const Route = createFileRoute("/app/sync-log")({
   }),
   component: SyncLogPage,
 });
+
+function OfflineReadinessCard() {
+  const [status, setStatus] = useState<OfflineStatus>("preparing");
+  useEffect(() => {
+    const read = () => setStatus(offlineStatus());
+    read();
+    window.addEventListener(OFFLINE_STATUS_EVENT, read);
+    return () => window.removeEventListener(OFFLINE_STATUS_EVENT, read);
+  }, []);
+  if (status === "off") return null;
+  const view = {
+    ready: { icon: <CheckCircle2 className="h-5 w-5 shrink-0 text-primary" />, title: "التطبيق جاهز للعمل بدون إنترنت", hint: "يمكنك الآن فتحه واستعماله والإنترنت مقطوع." },
+    preparing: { icon: <Loader2 className="h-5 w-5 shrink-0 animate-spin text-muted-foreground" />, title: "جاري تجهيز التطبيق للعمل بدون إنترنت…", hint: "اترك التطبيق مفتوحا والإنترنت يعمل حتى تظهر علامة الجاهزية." },
+    failed: { icon: <WifiOff className="h-5 w-5 shrink-0 text-destructive" />, title: "التطبيق غير جاهز بعد للعمل بدون إنترنت", hint: "تأكد من الإنترنت ثم اضغط «إعادة التجهيز»." },
+  }[status];
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border bg-card p-3" data-testid="offline-readiness" data-status={status}>
+      {view.icon}
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{view.title}</p>
+        <p className="text-xs text-muted-foreground">{view.hint}</p>
+      </div>
+      <button
+        onClick={() => void registerOfflineWorker(true)}
+        disabled={status === "preparing"}
+        className="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium disabled:opacity-50"
+      >
+        <RefreshCw className="h-3.5 w-3.5" /> إعادة التجهيز
+      </button>
+    </div>
+  );
+}
 
 function SyncLogPage() {
   const [log, setLog] = useState<SyncEntry[]>([]);
@@ -35,6 +68,7 @@ function SyncLogPage() {
           <button onClick={() => confirm("مسح السجل؟") && clearSyncLog()} className="text-destructive" aria-label="مسح السجل"><Trash2 className="h-5 w-5" /></button>
         ) : <span className="w-5" />}
       </div>
+      <OfflineReadinessCard />
       {!log.length && <p className="py-10 text-center text-muted-foreground">لا توجد عمليات مزامنة بعد</p>}
       {log.map((e) => (
         <div key={e.id} className="rounded-xl border bg-card p-3 space-y-2">
