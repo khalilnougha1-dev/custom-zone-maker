@@ -99,11 +99,12 @@ export function precachePaths(script: string): string[] {
 }
 
 // Which stored files of the old worker belong to older versions (freeing space on full phones)
-// and which current page-code files it still lacks. Pictures outside /assets/ are kept.
+// and which current page-code files it still lacks. Pictures and fonts are kept: they are not
+// in the page-code list, and removing them left pages without images offline.
 export function legacyAssetPlan(storedPaths: string[], currentPaths: string[]): { remove: string[]; add: string[] } {
   const current = new Set(currentPaths);
   const stored = new Set(storedPaths);
-  const keepPicture = (p: string) => !p.startsWith("/assets/") && /\.(png|jpe?g|svg|webp|ico|woff2?|ttf)$/i.test(p);
+  const keepPicture = (p: string) => /\.(png|jpe?g|svg|webp|ico|woff2?|ttf)$/i.test(p.split("?")[0] ?? p);
   return {
     remove: storedPaths.filter((p) => !current.has(p) && !keepPicture(p)),
     add: currentPaths.filter((p) => p.startsWith("/assets/") && !stored.has(p)),
@@ -128,13 +129,11 @@ async function cachedPaths(cache: Cache): Promise<string[]> {
   });
 }
 
-// Frees space taken by older versions so the new worker's download fits.
-async function pruneLegacyAssets(current: string[]) {
-  const names = legacyCacheNames(await caches.keys());
-  if (!names || !current.length) return;
-  const assets = await caches.open(names.assets);
-  const { remove } = legacyAssetPlan(await cachedPaths(assets), current);
-  await Promise.allSettled(remove.map((p) => assets.delete(p)));
+// Pages are swapped to the current version only once all of its code is stored: a page whose
+// code is missing shows an error screen offline. When older code had to go to make room, the
+// older pages cannot work any more either, so the current ones are stored anyway.
+export function shouldStoreLegacyPages(s: { missingCode: number; olderCodeRemoved: boolean }): boolean {
+  return s.missingCode === 0 || s.olderCodeRemoved;
 }
 
 // Stores the current pages and page code where the old worker looks for them; returns whether
@@ -144,30 +143,46 @@ async function fillLegacyWorker(current: string[]): Promise<boolean> {
   if (!names || !current.length) return false;
   const shell = await caches.open(names.shell);
   const assets = await caches.open(names.assets);
-  const pages = [...new Set(["/login", "/", ...APP_PATHS, window.location.pathname])];
-  for (let i = 0; i < pages.length; i += 6) {
-    await Promise.all(pages.slice(i, i + 6).map(async (path) => {
-      try {
-        const res = await fetch(path, { cache: "no-store", redirect: "manual", credentials: "same-origin" });
-        if (await isUsableOfflinePage(res)) await shell.put(path, res);
-      } catch {
-        // Keep the previous page on a weak connection.
-      }
-    }));
+  const plan = async () => legacyAssetPlan(await cachedPaths(assets), current);
+  const download = async (paths: string[]) => {
+    for (let i = 0; i < paths.length; i += 6) {
+      await Promise.all(paths.slice(i, i + 6).map(async (path) => {
+        try {
+          const res = await fetch(path, { cache: "no-store" });
+          if (res.ok) await assets.put(path, res);
+        } catch {
+          // Picked up again on the next launch.
+        }
+      }));
+    }
+  };
+  // Code first, and the older version stays untouched until the current one is complete.
+  await download((await plan()).add);
+  let olderCodeRemoved = false;
+  if ((await plan()).add.length) {
+    // Probably a full phone: make room and try once more.
+    const { remove } = await plan();
+    if (remove.length) {
+      await Promise.allSettled(remove.map((p) => assets.delete(p)));
+      olderCodeRemoved = remove.some((p) => p.startsWith("/assets/") && /\.(js|css)$/.test(p));
+      await download((await plan()).add);
+    }
   }
-  const { remove, add } = legacyAssetPlan(await cachedPaths(assets), current);
-  await Promise.allSettled(remove.map((p) => assets.delete(p)));
-  for (let i = 0; i < add.length; i += 6) {
-    await Promise.all(add.slice(i, i + 6).map(async (path) => {
-      try {
-        const res = await fetch(path, { cache: "no-store" });
-        if (res.ok) await assets.put(path, res);
-      } catch {
-        // Picked up again on the next launch.
-      }
-    }));
+  const missing = (await plan()).add.length;
+  if (shouldStoreLegacyPages({ missingCode: missing, olderCodeRemoved })) {
+    const pages = [...new Set(["/login", "/", ...APP_PATHS, window.location.pathname])];
+    for (let i = 0; i < pages.length; i += 6) {
+      await Promise.all(pages.slice(i, i + 6).map(async (path) => {
+        try {
+          const res = await fetch(path, { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+          if (await isUsableOfflinePage(res)) await shell.put(path, res);
+        } catch {
+          // Keep the previous page on a weak connection.
+        }
+      }));
+    }
   }
-  const missing = legacyAssetPlan(await cachedPaths(assets), current).add.length;
+  if (missing === 0) await Promise.allSettled((await plan()).remove.map((p) => assets.delete(p)));
   const pagesOk = (await Promise.all(
     ["/login", "/app", "/app/pos", "/app/products"].map(async (p) => isUsableOfflinePage(await shell.match(p))),
   )).every(Boolean);
@@ -331,7 +346,6 @@ async function run() {
     setStatus("preparing");
     const legacyInCharge = legacyWorkerInCharge() && navigator.onLine;
     const current = legacyInCharge ? await currentPagePaths().catch(() => []) : [];
-    if (legacyInCharge) await pruneLegacyAssets(current).catch(() => {});
     let registration = await navigator.serviceWorker.register(GENERATED_SW, { updateViaCache: "none" });
     watch(registration);
     // On a weak connection the download can fail; the next launch resumes it.

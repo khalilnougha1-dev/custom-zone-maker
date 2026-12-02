@@ -98,9 +98,18 @@ test("page-code addresses are read from the new worker script", () => {
 
 test("the old worker drops older page code, keeps pictures and gets the current page code", () => {
   const plan = legacyAssetPlan(
-    ["/assets/old-1.js", "/assets/pos-2.js", "/icons/icon-192.png", "/sw.js?g=1&list=5", "/app/pos"],
+    ["/assets/old-1.js", "/assets/pos-2.js", "/icons/icon-192.png", "/assets/logo-9.png", "/sw.js?g=1&list=5", "/app/pos"],
     ["/assets/pos-2.js", "/assets/home-3.js", "/favicon.png"],
   );
   assert.deepEqual(plan.remove, ["/assets/old-1.js", "/sw.js?g=1&list=5", "/app/pos"]);
   assert.deepEqual(plan.add, ["/assets/home-3.js"]);
+});
+
+test("the old worker's pages move to the new version only when its code is all stored", async () => {
+  const { shouldStoreLegacyPages } = await import("./register-sw");
+  assert.equal(shouldStoreLegacyPages({ missingCode: 0, olderCodeRemoved: false }), true);
+  // An interrupted download must leave the previous working pages in place.
+  assert.equal(shouldStoreLegacyPages({ missingCode: 3, olderCodeRemoved: false }), false);
+  // Once older code was removed to make room, the older pages cannot work either.
+  assert.equal(shouldStoreLegacyPages({ missingCode: 3, olderCodeRemoved: true }), true);
 });

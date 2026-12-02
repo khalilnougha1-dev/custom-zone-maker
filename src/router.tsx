@@ -2,10 +2,14 @@ import "@/lib/offline-fetch";
 import { createRouter, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 
+// A page's code file could not be loaded (deleted after an update, or not stored for offline use).
+export const isPageCodeError = (m: unknown) =>
+  // The last two: a route whose code did not load reaches the router as an empty module.
+  /dynamically imported module|Importing a module script failed|error loading dynamically imported|reading 'component'|evaluating '[^']*\.component'/i.test(String(m));
+
 // بعد نشر تحديث جديد تُحذف ملفات النسخة القديمة؛ أعد تحميل الصفحة تلقائياً مرة واحدة.
 if (typeof window !== "undefined") {
-  const isStale = (m: unknown) =>
-    /dynamically imported module|Importing a module script failed|error loading dynamically imported/i.test(String(m));
+  const isStale = isPageCodeError;
   const reloadOnce = () => {
     const k = "sahlapos-chunk-reload";
     const last = Number(sessionStorage.getItem(k) || 0);
@@ -21,9 +25,12 @@ if (typeof window !== "undefined") {
 
 function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const pageCodeMissing = isPageCodeError(message);
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div dir="rtl" className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
           <svg
@@ -41,30 +48,38 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
             />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Something went wrong</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          {pageCodeMissing ? "هذه الصفحة لم تُحفظ على الهاتف بعد" : "حدث خطأ غير متوقع"}
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          An unexpected error occurred. Please try again.
+          {pageCodeMissing
+            ? offline
+              ? "اتصل بالإنترنت وافتح التطبيق حتى يظهر إشعار الجاهزية، ثم جرّب من جديد."
+              : "جارٍ تحميل آخر نسخة من الصفحة. اضغط إعادة المحاولة."
+            : "أعد المحاولة، وإن تكرر الخطأ أرسل صورة هذه الشاشة."}
         </p>
-        {import.meta.env.DEV && error instanceof Error && error.message && (
-          <pre className="mt-4 max-h-40 overflow-auto rounded-md bg-muted p-3 text-left font-mono text-xs text-destructive">
-            {error.message}
+        {message && (
+          <pre dir="ltr" className="mt-4 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-left font-mono text-[11px] text-muted-foreground">
+            {message.slice(0, 300)}
           </pre>
         )}
         <div className="mt-6 flex items-center justify-center gap-3">
           <button
             onClick={() => {
+              // Missing page code is only fetched again by a full reload.
+              if (pageCodeMissing) return window.location.reload();
               router.invalidate();
               reset();
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            إعادة المحاولة
           </button>
           <a
-            href="/"
+            href="/app"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
-            Go home
+            الرئيسية
           </a>
         </div>
       </div>
