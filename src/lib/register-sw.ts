@@ -11,6 +11,7 @@ const APP_PATHS = [
   "/app/suppliers", "/app/inventory", "/app/stock-adjust", "/app/stock-movements",
   "/app/expenses", "/app/finance", "/app/profits", "/app/reports", "/app/settings",
   "/app/printer", "/app/account", "/app/trucks", "/app/trucks-inventory", "/app/driver",
+  "/app/activate", "/app/admin", "/admin",
 ];
 
 export function isPreviewHost(hostname: string): boolean {

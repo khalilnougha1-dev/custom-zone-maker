@@ -32,7 +32,19 @@ export default defineConfig({
               urlPattern: ({ request, url }) =>
                 request.mode === "navigate" && !url.pathname.startsWith("/~oauth"),
               handler: "NetworkFirst",
-              options: { networkTimeoutSeconds: 5 },
+              options: {
+                networkTimeoutSeconds: 5,
+                plugins: [
+                  {
+                    // A screen never stored on this device (such as one sale's details) opens from the
+                    // stored app page: the app's pages are drawn on the device from the address.
+                    handlerDidError: async ({ request }) =>
+                      /^\/(app|admin|dashboard)(\/|$)/.test(new URL(request.url).pathname)
+                        ? (await caches.match("/app")) ?? (await caches.match("/login"))
+                        : undefined,
+                  },
+                ],
+              },
             },
             {
               urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),
