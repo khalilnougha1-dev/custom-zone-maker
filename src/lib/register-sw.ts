@@ -4,8 +4,7 @@ const SW_PATH = "/sw.js";
 // previous hand-written worker (same file name) and tells which of the two is in charge.
 const GENERATED_SW = `${SW_PATH}?g=1`;
 
-// Signed-out server responses for these pages are a redirect to the sign-in page, which then
-// opens the app from the saved session; keeping that redirect on the device lets them open offline.
+// Device-session routes return a client-rendered document, not a cached sign-in redirect.
 const APP_PATHS = [
   "/app", "/dashboard", "/app/pos", "/app/customer-payments", "/app/sync-log", "/app/cash",
   "/app/sales", "/app/purchases", "/app/purchases/new", "/app/products", "/app/customers",
@@ -104,20 +103,37 @@ export function legacyCachesToDelete(cacheNames: string[], generatedWorkerActive
   return cacheNames.filter((n) => /^sahlapos-v\d+-/.test(n));
 }
 
-async function warmPages(registration: ServiceWorkerRegistration) {
+// A cached 200 response can still be the old worker's bare "Offline" page. Only a complete
+// HTML document with the app's module entry is usable; redirects cannot serve navigations.
+export async function isUsableOfflinePage(response: Response | undefined): Promise<boolean> {
+  if (!response?.ok || response.redirected || response.type === "opaqueredirect") return false;
+  if (!response.headers.get("content-type")?.includes("text/html")) return false;
+  const html = await response.clone().text();
+  return /<!doctype html/i.test(html) && /<script\b[^>]*\btype=["']module["']/i.test(html);
+}
+
+export async function warmPages(registration: Pick<ServiceWorkerRegistration, "scope">) {
   if (!navigator.onLine) return;
   const cache = await caches.open(`workbox-runtime-${registration.scope}`);
-  const loginUrl = new URL("/login", window.location.origin).href;
-  const paths = new Set([window.location.pathname, "/login", "/", ...APP_PATHS]);
-  for (const path of paths) {
-    try {
-      if (await cache.match(path)) continue;
-      const res = await fetch(path, { redirect: "manual", credentials: "same-origin" });
-      if (res.type === "opaqueredirect") await cache.put(path, Response.redirect(loginUrl, 302));
-      else if (res.ok) await cache.put(path, res);
-    } catch {
-      // Best effort: the page is stored the next time it is opened online.
-    }
+  // Include previously visited detail/edit screens too, not only the fixed menu pages.
+  const savedPaths = (await cache.keys()).flatMap((request) => {
+    const url = new URL(request.url);
+    return url.origin === new URL(registration.scope).origin && url.pathname.startsWith("/app/")
+      ? [`${url.pathname}${url.search}`] : [];
+  });
+  const paths = [...new Set([window.location.pathname, "/login", "/", ...APP_PATHS, ...savedPaths])];
+  for (let i = 0; i < paths.length; i += 6) {
+    await Promise.all(paths.slice(i, i + 6).map(async (path) => {
+      try {
+        // Refresh even existing entries: they can contain the old Offline response or old
+        // HTML pointing at deleted chunks. Fetches (not navigations) bypass the worker's
+        // NetworkFirst navigation cache. Keep the previous page if the download fails.
+        const res = await fetch(path, { cache: "no-store", redirect: "manual", credentials: "same-origin" });
+        if (await isUsableOfflinePage(res)) await cache.put(path, res);
+      } catch {
+        // Never remove the last working document on a weak connection.
+      }
+    }));
   }
 }
 
@@ -151,7 +167,11 @@ async function measureReadiness(registration: ServiceWorkerRegistration, workerA
   return offlineReadiness({
     workerActive,
     hasPrecache: names.some((n) => /precache-v\d+-/.test(n)),
-    hasStartPage: !!(await runtime.match("/login")),
+    hasStartPage: (await Promise.all(
+      ["/login", "/app", "/app/pos", "/app/products"].map(async (path) =>
+        isUsableOfflinePage(await runtime.match(path)),
+      ),
+    )).every(Boolean),
   });
 }
 
@@ -159,13 +179,14 @@ let running: Promise<void> | null = null;
 let again = false;
 const watched = new WeakSet<ServiceWorkerRegistration>();
 
-// `reset` drops the installed worker first: the way out for a phone stuck on an older one.
-export function registerOfflineWorker(reset = false): Promise<void> {
+// Re-preparation refreshes documents without dropping a working offline worker.
+// Keep the optional argument for the existing retry button; stuck workers use the guarded path.
+export function registerOfflineWorker(_reset = false): Promise<void> {
   if (running) {
     again = true;
     return running;
   }
-  running = run(reset).finally(() => {
+  running = run().finally(() => {
     running = null;
     if (again) {
       again = false;
@@ -187,7 +208,7 @@ function watch(registration: ServiceWorkerRegistration) {
   });
 }
 
-async function run(reset: boolean) {
+async function run() {
   if (typeof window === "undefined") return;
   if (!("serviceWorker" in navigator)) return setStatus("off");
   const refused =
@@ -201,7 +222,6 @@ async function run(reset: boolean) {
       return setStatus("off");
     }
     setStatus("preparing");
-    if (reset && navigator.onLine) await unregisterAppWorkers();
     let registration = await navigator.serviceWorker.register(GENERATED_SW, { updateViaCache: "none" });
     watch(registration);
     // On a weak connection the download can fail; the next launch resumes it.

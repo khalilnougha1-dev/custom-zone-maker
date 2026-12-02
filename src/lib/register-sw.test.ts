@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { isPreviewHost, legacyCachesToDelete, isGeneratedWorker, offlineReadiness, shouldDropStuckWorker } from "./register-sw";
+import { isPreviewHost, legacyCachesToDelete, isGeneratedWorker, offlineReadiness, shouldDropStuckWorker, isUsableOfflinePage, warmPages } from "./register-sw";
 
 test("offline worker stays off in editor previews", () => {
   assert.equal(isPreviewHost("id-preview--c4779272-19cc-4e87-959f-a75116596f33.lovable.app"), true);
@@ -38,4 +38,50 @@ test("the previous hand-written worker is never mistaken for the new one", () =>
   assert.equal(isGeneratedWorker("https://pos.sahlapay.dz/sw.js"), false);
   assert.equal(isGeneratedWorker(undefined), false);
   assert.equal(isGeneratedWorker("https://pos.sahlapay.dz/sw.js?g=1"), true);
+});
+
+const appDocument = '<!DOCTYPE html><html><head><script type="module" src="/assets/app.js"></script></head><body></body></html>';
+const pageResponse = (body: string) => new Response(body, { headers: { "Content-Type": "text/html" } });
+
+test("a bare Offline page or a redirect is not a usable saved POS document", async () => {
+  assert.equal(await isUsableOfflinePage(pageResponse("Offline")), false);
+  assert.equal(await isUsableOfflinePage(Response.redirect("https://pos.sahlapay.dz/login")), false);
+  assert.equal(await isUsableOfflinePage(undefined), false);
+  assert.equal(await isUsableOfflinePage(pageResponse(appDocument)), true);
+});
+
+test("online preparation replaces a stale POS page and retains working pages when a download fails", async () => {
+  const originals = ["window", "navigator", "caches", "fetch"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const saved = new Map<string, Response>([
+    ["/app/pos", pageResponse("Offline")],
+    ["/app/products", pageResponse(appDocument)],
+    ["/app/sales/saved-sale", pageResponse("Offline")],
+  ]);
+  try {
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { pathname: "/app" } } });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
+    Object.defineProperty(globalThis, "caches", { configurable: true, value: {
+      open: async () => ({
+        keys: async () => [...saved.keys()].map((path) => new Request(`https://pos.sahlapay.dz${path}`)),
+        put: async (path: string, res: Response) => { saved.set(path, res); },
+      }),
+    } });
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (path: string) => {
+      if (path === "/app/products") throw new Error("connection lost");
+      return pageResponse(appDocument);
+    } });
+    await warmPages({ scope: "https://pos.sahlapay.dz/" });
+    assert.equal(await saved.get("/app/pos")?.clone().text(), appDocument);
+    assert.equal(await saved.get("/app/products")?.clone().text(), appDocument);
+    assert.equal(await saved.get("/app/sales/saved-sale")?.clone().text(), appDocument);
+    // A successful HTTP response containing the old fallback must not replace a good page.
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: async () => pageResponse("Offline") });
+    await warmPages({ scope: "https://pos.sahlapay.dz/" });
+    assert.equal(await isUsableOfflinePage(saved.get("/app/pos")), true);
+  } finally {
+    for (const [name, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
 });

@@ -15,3 +15,4 @@
 - Inside `/app` pages read the signed-in user from the saved session (`getSession`), leaving the network check to the `/app` route guard; a network user lookup in a child page sends it back to sign-in when offline.
 - Remove a registered offline worker only through `shouldDropStuckWorker` in `src/lib/register-sw.ts`; a worker that still has stored pages is the phone's only way to open offline until its replacement is active.
 - Register the generated offline worker as `/sw.js?g=1` and treat only that script address as "the new worker"; the previous hand-written worker shares the file name, and guessing from cache names made the app delete the old worker's pages on every launch.
+- Refresh saved navigation documents online and validate their HTML module entry before reporting offline readiness; a cached successful response may actually be the previous worker's bare Offline page. Retain working documents when refresh fails.

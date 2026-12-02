@@ -1,5 +1,14 @@
 # Barcode scan sweep
 
+## POS Offline document repair
+
+- [x] Reproduce a stale cached Offline response surviving online preparation and blocking POS offline navigation.
+- [x] Refresh and validate saved app documents without deleting working pages on failed downloads; include POS and products in readiness checks.
+- [x] Run regression tests and verify signed-in offline POS reload, product search, products direct open, and navigation from home after repairing the stale page. No transactions saved; tested in Chromium with the corrected preparation module against the published site, not on a physical phone/APK.
+- Rule: a saved page must be a working app document, never a bare Offline response; refresh it when internet returns without deleting the last working copy.
+- Read the common document path for home, POS, products, customer payments, sync log, cash, sales, purchases/new, customers, suppliers, inventory, stock adjustments/movements, expenses, finance, profits, reports, settings, printer, account, trucks/inventory and driver. They share the same document cache repair; previously visited purchase/sale/truck details and edits are included through saved cache keys. Read route guards for account/driver and parent app: device-session protection stays unchanged.
+- Read initial preparation and online reconnect in the root, manual re-preparation in sync log, worker navigation/assets rules, Android start URL, both data-sync loops, and the shared auth hook. Added document preparation on reconnect and stopped manual retry from unregistering a working worker. Data queues, snapshot reads, server/database operations, subscription permissions and settled records are not involved in document serving and were left unchanged.
+
 ## Products and POS direct opening
 
 - [x] Prevent direct opening or reloading of signed-in pages from redirecting to home because the server cannot read the device session.

@@ -81,8 +81,13 @@ function RootComponent() {
           localStorage.setItem("sahlapos-offline-ready-shown", "1");
           void import("sonner").then(({ toast }) => toast.success("التطبيق جاهز الآن للعمل بدون إنترنت"));
         };
+        const prepare = () => { void m.registerOfflineWorker(); };
         window.addEventListener(m.OFFLINE_STATUS_EVENT, notify);
-        stopOfflineNotice = () => window.removeEventListener(m.OFFLINE_STATUS_EVENT, notify);
+        window.addEventListener("online", prepare);
+        stopOfflineNotice = () => {
+          window.removeEventListener(m.OFFLINE_STATUS_EVENT, notify);
+          window.removeEventListener("online", prepare);
+        };
         return m.registerOfflineWorker();
       })
       .catch(() => {});
