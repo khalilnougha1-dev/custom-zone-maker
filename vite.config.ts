@@ -36,6 +36,18 @@ export default defineConfig({
                 networkTimeoutSeconds: 5,
                 plugins: [
                   {
+                    // Store a page only when the code it starts with is already on the device. After an
+                    // update whose download has not finished, the newest page would otherwise replace a
+                    // working one and open as an error screen without internet.
+                    cacheWillUpdate: async ({ response }) => {
+                      if (response.status !== 200) return null;
+                      const html = await response.clone().text();
+                      const paths = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1] ?? "");
+                      const stored = await Promise.all(paths.map((p) => caches.match(p, { ignoreSearch: true })));
+                      return stored.every(Boolean) ? response : null;
+                    },
+                  },
+                  {
                     // A screen never stored on this device (such as one sale's details) opens from the
                     // stored app page: the app's pages are drawn on the device from the address.
                     handlerDidError: async ({ request }) =>

@@ -234,6 +234,18 @@ export async function isUsableOfflinePage(response: Response | undefined): Promi
   return /<!doctype html/i.test(html) && /<script\b[^>]*\btype=["']module["']/i.test(html);
 }
 
+// Code files a page asks for as soon as it opens.
+export function pageCodePaths(html: string): string[] {
+  return [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1] ?? ""))];
+}
+
+// A page is stored for offline use only when the code it starts with is on the device: after an
+// update that has not finished downloading, the newest page would open as an error screen.
+export async function pageCodeStored(response: Response): Promise<boolean> {
+  const paths = pageCodePaths(await response.clone().text());
+  return (await Promise.all(paths.map((p) => caches.match(p, { ignoreSearch: true })))).every(Boolean);
+}
+
 export async function warmPages(registration: Pick<ServiceWorkerRegistration, "scope">) {
   if (!navigator.onLine) return;
   const cache = await caches.open(`workbox-runtime-${registration.scope}`);
@@ -251,7 +263,7 @@ export async function warmPages(registration: Pick<ServiceWorkerRegistration, "s
         // HTML pointing at deleted chunks. Fetches (not navigations) bypass the worker's
         // NetworkFirst navigation cache. Keep the previous page if the download fails.
         const res = await fetch(path, { cache: "no-store", redirect: "manual", credentials: "same-origin" });
-        if (await isUsableOfflinePage(res)) await cache.put(path, res);
+        if ((await isUsableOfflinePage(res)) && (await pageCodeStored(res))) await cache.put(path, res);
       } catch {
         // Never remove the last working document on a weak connection.
       }

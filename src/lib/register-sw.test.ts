@@ -65,6 +65,7 @@ test("online preparation replaces a stale POS page and retains working pages whe
         keys: async () => [...saved.keys()].map((path) => new Request(`https://pos.sahlapay.dz${path}`)),
         put: async (path: string, res: Response) => { saved.set(path, res); },
       }),
+      match: async (path: string) => (path.includes("not-downloaded") ? undefined : new Response("")),
     } });
     Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (path: string) => {
       if (path === "/app/products") throw new Error("connection lost");
@@ -78,6 +79,11 @@ test("online preparation replaces a stale POS page and retains working pages whe
     Object.defineProperty(globalThis, "fetch", { configurable: true, value: async () => pageResponse("Offline") });
     await warmPages({ scope: "https://pos.sahlapay.dz/" });
     assert.equal(await isUsableOfflinePage(saved.get("/app/pos")), true);
+    // The newest page must not replace a working one while its code is not on the device yet.
+    const newer = appDocument.replace("</head>", '<script type="module" src="/assets/not-downloaded-1.js"></script></head>');
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: async () => pageResponse(newer) });
+    await warmPages({ scope: "https://pos.sahlapay.dz/" });
+    assert.equal(await saved.get("/app/pos")?.clone().text(), appDocument);
   } finally {
     for (const [name, descriptor] of originals) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
