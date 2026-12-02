@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Keep the existing `/app` layout and standalone `/admin` route client-rendered (`ssr: false`) because their account guards need device sessions; server rendering otherwise redirects direct page opens to login and loses the requested page.
+
 - Reuse the camera scanner in purchases, POS, and product/package editors with a dynamically imported ZXing reader and release tracks on close; this avoids SSR camera access and leaves the camera available afterward.
 - Resolve sale and purchase barcodes by exact product/package barcode in the shared lookup helper; this preserves leading zeros and prevents partial matches from adding the wrong item.
 - In editor continuous-scan mode keep the camera open and update the draft's single barcode to the last scan; the schema stores one barcode and existing records must not be rewritten automatically.

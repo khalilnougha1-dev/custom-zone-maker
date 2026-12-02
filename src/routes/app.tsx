@@ -3,6 +3,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { isAppLocked } from "@/lib/biometric-auth";
 
 export const Route = createFileRoute("/app")({
+  // The account session and biometric lock live on this device, not on the
+  // rendering server. Run this existing gate in the browser on direct opens too.
+  ssr: false,
   beforeLoad: async () => {
     if (isAppLocked()) throw redirect({ to: "/login" });
     // أوفلاين: اعتمد على الجلسة المحفوظة محليًا حتى يفتح التطبيق بدون إنترنت

@@ -1,5 +1,14 @@
 # Barcode scan sweep
 
+## Products and POS direct opening
+
+- [x] Prevent direct opening or reloading of signed-in pages from redirecting to home because the server cannot read the device session.
+- [x] Verify products and POS by clicking, direct opening, and reloading with the signed-in account; retain signed-out and biometric-lock protection. Product draft and POS product search checked without saving transactions; no page errors.
+- Rule: opening a chosen page while signed in must keep that page, not send the user through login back to home.
+- Reviewed route declarations: home, products, POS, inventory, stock adjustments/movements, sales/detail/print, purchases/new/edit, customers/payments, suppliers, expenses, cash, finance, profits, reports, settings, printer, trucks/detail/inventory, sync log, activation, account, driver, and in-app admin inherit the corrected `/app` gate. Account and driver saved-session guards and sale layouts were read. Standalone `/admin` used the same browser-session guard outside that parent and now also skips server rendering; role checks unchanged.
+- Also ran direct opens for account, driver, inventory, sales, and purchases. Reviewed dashboard redirect, login destinations, native OAuth return, shared auth hook, and offline warm-up page list; these need no change. No database function or background mutation chooses these page destinations; no records, account permissions, or service-worker settings changed.
+- Published/physical-phone behavior is not verified in this check; publish the update to apply it there.
+
 ## Supplier alignment and sale scanner
 
 - [x] Place supplier names at the right edge with separate balance and edit/delete controls; verified at 320, 360, 430, and 1280px.
