@@ -1,5 +1,6 @@
 import { redirect } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
+import { getDeviceSession } from "@/lib/device-session";
 
 /**
  * Server/client-side guard for admin-only routes. Verifies the user is
@@ -7,14 +8,16 @@ import { supabase } from "@/integrations/supabase/client";
  * component renders. Used in route `beforeLoad`.
  */
 export async function requireAdmin(redirectToOnDeny: string = "/app") {
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) {
+  // The account saved on the device (weak network must not look like a sign-out);
+  // admin server functions and database rules re-check the role on every action.
+  const session = await getDeviceSession();
+  if (!session) {
     throw redirect({ to: "/login" });
   }
   const { data: roles } = await supabase
     .from("user_roles")
     .select("role")
-    .eq("user_id", data.user.id);
+    .eq("user_id", session.user.id);
   const isAdmin = (roles || []).some(
     (r: { role: string }) => r.role === "admin" || r.role === "super_admin"
   );
