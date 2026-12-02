@@ -142,7 +142,8 @@ function CustomerSalesDialog({ customer, onClose, onChanged }: { customer: any; 
   const recordPayment = async () => {
     const amt = Number(payAmount);
     if (!amt || amt <= 0) return toast.error("أدخل مبلغًا صحيحًا");
-    const { data: { user } } = await supabase.auth.getUser();
+    // Saved session, so a payment can be recorded without internet.
+    const user = (await supabase.auth.getSession()).data.session?.user;
     if (!user) return;
     // Decrease balance + log cash movement
     const { error: e1 } = await supabase.from("customers").update({ balance: Number(customer.balance || 0) - amt }).eq("id", customer.id);

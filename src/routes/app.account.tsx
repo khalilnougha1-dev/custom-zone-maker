@@ -13,8 +13,9 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/app/account")({
   beforeLoad: async () => {
-    const { data } = await supabase.auth.getUser();
-    if (!data.user) throw redirect({ to: "/login" });
+    // The parent /app route already verifies the account; the saved session keeps this page opening offline.
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw redirect({ to: "/login" });
   },
   component: AccountPage,
 });

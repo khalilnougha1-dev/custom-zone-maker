@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, XCircle, Trash2, Loader2, WifiOff, RefreshCw } from "lucide-react";
 import { clearSyncLog, readSyncLog, type SyncEntry } from "@/lib/sync-log";
-import { OFFLINE_STATUS_EVENT, offlineStatus, registerOfflineWorker, type OfflineStatus } from "@/lib/register-sw";
+import { OFFLINE_STATUS_EVENT, offlineFailure, offlineStatus, registerOfflineWorker, type OfflineStatus } from "@/lib/register-sw";
 
 export const Route = createFileRoute("/app/sync-log")({
   head: () => ({
@@ -38,6 +38,9 @@ function OfflineReadinessCard() {
       <div className="min-w-0">
         <p className="text-sm font-semibold">{view.title}</p>
         <p className="text-xs text-muted-foreground">{view.hint}</p>
+        {status === "failed" && offlineFailure() && (
+          <p className="text-[11px] text-muted-foreground break-all" dir="ltr">({offlineFailure()})</p>
+        )}
       </div>
       <button
         onClick={() => void registerOfflineWorker(true)}
