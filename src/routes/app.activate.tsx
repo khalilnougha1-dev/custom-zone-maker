@@ -84,6 +84,7 @@ function ActivatePage() {
         code_not_found: "مفتاح التفعيل غير صحيح",
         code_already_used: "هذا المفتاح مستعمل من قبل",
         device_mismatch: "هذا المفتاح مخصص لجهاز آخر",
+        self_issued: "لا يمكنك استعمال مفتاح أنشأته أنت",
       };
       return toast.error(errors[result?.error || ""] || "فشل التفعيل");
     }

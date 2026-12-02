@@ -28,6 +28,7 @@ export type Database = {
           used_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -82,6 +83,7 @@ export type Database = {
           vat_sales_rate: number | null
           wholesale_discount_pct: number | null
         }
+        ComputedFields: never
         Insert: {
           auto_print?: boolean | null
           business_name?: string | null
@@ -144,6 +146,7 @@ export type Database = {
           type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -174,6 +177,7 @@ export type Database = {
           type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           created_at?: string
@@ -202,6 +206,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -232,6 +237,7 @@ export type Database = {
           phone: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           balance?: number | null
@@ -269,6 +275,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category?: string | null
@@ -304,6 +311,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           apply_unit_price?: boolean
           barcode?: string | null
@@ -369,6 +377,7 @@ export type Database = {
           user_id: string
           wholesale_price: number | null
         }
+        ComputedFields: never
         Insert: {
           barcode?: string | null
           category_id?: string | null
@@ -439,6 +448,7 @@ export type Database = {
           subscription_status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           banned_at?: string | null
@@ -485,6 +495,7 @@ export type Database = {
           total: number
           unit_cost: number
         }
+        ComputedFields: never
         Insert: {
           id?: string
           package_id?: string | null
@@ -541,6 +552,7 @@ export type Database = {
           total: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -591,6 +603,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           cost_price?: number | null
           discount?: number | null
@@ -653,6 +666,7 @@ export type Database = {
           total: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           customer_id?: string | null
@@ -704,6 +718,7 @@ export type Database = {
           reference_type: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -741,6 +756,7 @@ export type Database = {
           old_value: Json | null
           target_user_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           changed_by: string
@@ -777,6 +793,7 @@ export type Database = {
           phone: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           balance?: number | null
@@ -824,6 +841,7 @@ export type Database = {
           unit_price: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           customer_id?: string | null
@@ -884,6 +902,7 @@ export type Database = {
           plate_number: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           driver_name?: string | null
@@ -919,6 +938,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -938,9 +958,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      can_link_users: { Args: never; Returns: boolean }
+      can_link_users: { Args: Record<PropertyKey, never>; Returns: boolean }
       find_user_id_by_email: { Args: { _email: string }; Returns: string }
-      has_active_subscription: { Args: never; Returns: boolean }
+      has_active_subscription: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
