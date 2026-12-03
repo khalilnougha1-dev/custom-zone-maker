@@ -23,7 +23,7 @@
 - Store a navigation document for offline use only when the code files it references are already cached (generated worker's `cacheWillUpdate`, `warmPages`); after an update whose download failed, a newer document otherwise replaces a working one.
 - When filling the previous worker's caches, store page code first and swap its stored documents only once all current code is stored (or older code had to be removed for space); documents pointing at missing code open the router error screen offline.
 - Keep the router's default error screen in Arabic with the raw error text and treat failed page-code imports as "not stored yet" with a full reload on retry; phone users can only report what a screenshot shows.
-- App-code period and subscription effect come only from `offlineCodeWindow`, the Google/Apple link outcome only from `linkDecision` (`src/lib/offline-access-rules.ts`); admin dialog, server and tests must agree.
+- App-code period and subscription effect come only from `offlineCodeWindow`, the Google/Apple link outcome only from `linkDecision` (`src/lib/offline-access-rules.ts`); dialog, server and tests must agree.
 - A session opened by an app code has no access token: code that reads the account row to lock or sign out must branch on `app_metadata.provider === "offline-access"`, or first-time offline users are locked out.
 - Settle the mandatory link in the `/app` guard with `reconcileLinkedAccount`; another account is refused there because queued offline work belongs to the code's account.
-- Only admins enter with an account: `enforceCodeEntry` in the `/app` guard refuses others lacking an app code, never on an unread role.
+- Only admins enter with an account: `enforceCodeEntry` in the `/app` guard refuses others lacking an app code, never on unread roles.
