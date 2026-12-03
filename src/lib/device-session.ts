@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { readStoredSession } from "./stored-session";
+import { ensureOfflineAccountLinked, getOfflineAccessSession } from "./offline-access";
 
 /**
  * The signed-in account on this device. Uses the backend client when it can answer,
@@ -9,8 +10,9 @@ import { readStoredSession } from "./stored-session";
  * device by the client, so it is not returned here.
  */
 export async function getDeviceSession(): Promise<Session | null> {
-  const saved = () => readStoredSession() as unknown as Session | null;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return saved();
+  const realSaved = () => readStoredSession() as unknown as Session | null;
+  const fallback = () => realSaved() ?? getOfflineAccessSession();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return fallback();
   try {
     const result = await Promise.race([
       supabase.auth.getSession(),
@@ -18,5 +20,11 @@ export async function getDeviceSession(): Promise<Session | null> {
     ]);
     if (result?.data.session) return result.data.session;
   } catch { /* fall back to the saved session */ }
-  return saved();
+  if (!realSaved()) {
+    try {
+      const linked = await ensureOfflineAccountLinked();
+      if (linked) return linked;
+    } catch { /* keep the verified offline access; linking retries later */ }
+  }
+  return fallback();
 }

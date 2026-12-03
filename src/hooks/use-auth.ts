@@ -3,6 +3,7 @@ import type { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { getDeviceSession } from "@/lib/device-session";
 import { readStoredSession } from "@/lib/stored-session";
+import { clearOfflineAccess, getOfflineAccessSession } from "@/lib/offline-access";
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
@@ -21,8 +22,11 @@ export function useAuth() {
       if (s) return apply(s);
       // Only a real sign-out ends the account here; a token that could not be renewed
       // (offline or weak network) leaves the saved account in place.
-      if (event === "SIGNED_OUT") return apply(null);
-      apply(readStoredSession() as unknown as Session | null);
+      if (event === "SIGNED_OUT") {
+        clearOfflineAccess();
+        return apply(null);
+      }
+      apply((readStoredSession() as unknown as Session | null) ?? getOfflineAccessSession());
     });
 
     void getDeviceSession().then(apply);

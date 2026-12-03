@@ -1,5 +1,13 @@
 # Barcode scan sweep
 
+## First-time offline account access
+
+- [ ] Let an admin issue a device-bound, expiring offline access code for an existing account and show it as QR/text.
+- [ ] Verify that code entirely on the phone, open the same account ID without internet, and keep email/Google sign-in for online use.
+- [ ] Exchange the code once when internet returns, establish the real account session, then send queued work and download fresh data.
+- [ ] Test signature, device, expiry and one-time-exchange rules; verify first-time offline entry and later account linking without saving business transactions.
+
+
 ## POS Offline document repair
 
 - [x] Reproduce a stale cached Offline response surviving online preparation and blocking POS offline navigation.

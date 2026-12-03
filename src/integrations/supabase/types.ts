@@ -294,6 +294,43 @@ export type Database = {
         }
         Relationships: []
       }
+      offline_access_codes: {
+        Row: {
+          code_hash: string
+          created_at: string
+          created_by: string | null
+          device_id: string
+          expires_at: string
+          id: string
+          redeemed_at: string | null
+          revoked_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          code_hash: string
+          created_at?: string
+          created_by?: string | null
+          device_id: string
+          expires_at: string
+          id?: string
+          redeemed_at?: string | null
+          revoked_at?: string | null
+          user_id: string
+        }
+        Update: {
+          code_hash?: string
+          created_at?: string
+          created_by?: string | null
+          device_id?: string
+          expires_at?: string
+          id?: string
+          redeemed_at?: string | null
+          revoked_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       product_packages: {
         Row: {
           apply_unit_price: boolean

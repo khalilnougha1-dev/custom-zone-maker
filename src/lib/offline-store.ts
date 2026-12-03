@@ -104,6 +104,7 @@ export function startAutoSync(onResult?: (r: { done: number; failed: number }) =
   started = true;
   const go = () => syncNow().then((r) => { if (r.done || r.failed) onResult?.(r); });
   window.addEventListener("online", go);
+  window.addEventListener("sahlapos-offline-account-linked", go);
   window.addEventListener("offline", () => listeners.forEach((l) => l()));
   window.addEventListener("online", () => listeners.forEach((l) => l()));
   setInterval(go, 30_000);

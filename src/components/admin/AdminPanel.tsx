@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { adminDeleteUser, adminSetUserBan } from "@/lib/admin-accounts.functions";
+import { adminIssueOfflineAccess } from "@/lib/offline-access.functions";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -45,8 +46,14 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
   const [manageUser, setManageUser] = useState<any | null>(null);
   const [accountAction, setAccountAction] = useState<{ type: "ban" | "unban" | "delete"; user: any } | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
+  const [offlineUser, setOfflineUser] = useState<any | null>(null);
+  const [offlineDeviceId, setOfflineDeviceId] = useState("");
+  const [offlineDays, setOfflineDays] = useState(30);
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [offlineResult, setOfflineResult] = useState<{ code: string; qr: string; expiresAt: string; email: string } | null>(null);
   const setUserBan = useServerFn(adminSetUserBan);
   const deleteUser = useServerFn(adminDeleteUser);
+  const issueOfflineAccess = useServerFn(adminIssueOfflineAccess);
 
   useEffect(() => {
     let cancelled = false;
@@ -155,6 +162,31 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
       </Button>
     </div>
   );
+
+  const openOfflineAccess = (u: any) => {
+    setOfflineUser(u);
+    setOfflineDeviceId("");
+    setOfflineDays(30);
+    setOfflineResult(null);
+  };
+
+  const generateOfflineAccess = async () => {
+    if (!offlineUser || !/^[0-9a-f]{16}$/.test(offlineDeviceId)) {
+      return toast.error("أدخل الرقم التعريفي الظاهر في شاشة الدخول على هاتف المستخدم");
+    }
+    setOfflineBusy(true);
+    try {
+      const result = await issueOfflineAccess({ data: { userId: offlineUser.id, deviceId: offlineDeviceId, days: offlineDays } });
+      const QRCode = await import("qrcode");
+      const qr = await QRCode.toDataURL(result.code, { width: 320, margin: 1, errorCorrectionLevel: "M" });
+      setOfflineResult({ ...result, qr });
+      toast.success("تم إنشاء كود الدخول الخاص بالهاتف");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذّر إنشاء الكود");
+    } finally {
+      setOfflineBusy(false);
+    }
+  };
 
   const giveTrialDay = async (u: any) => {
     const newExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -465,6 +497,9 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
                     </div>
                   </div>
                 </div>
+                <Button size="sm" variant="outline" onClick={() => openOfflineAccess(u)} className="mb-2 w-full gap-2">
+                  <KeyRound className="h-3 w-3" /> كود دخول دون إنترنت
+                </Button>
                 <Button size="sm" variant="secondary" onClick={() => giveTrialDay(u)} className="mb-2 w-full">
                   يوم تجريبي فقط (ثم يُغلق)
                 </Button>
@@ -581,6 +616,63 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
               توليد الرمز
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!offlineUser} onOpenChange={(open) => { if (!open && !offlineBusy) { setOfflineUser(null); setOfflineResult(null); } }}>
+        <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>كود دخول دون إنترنت</DialogTitle></DialogHeader>
+          {offlineUser && !offlineResult && (
+            <div className="space-y-4">
+              <div className="rounded-lg bg-muted/40 p-3 text-sm">
+                <div className="font-semibold">{offlineUser.full_name || offlineUser.business_name || "المستخدم"}</div>
+                <div className="mt-1 text-xs text-muted-foreground">يُربط الكود بهذا الحساب وبالهاتف المحدد فقط، ولا يلغي مدة الاشتراك.</div>
+              </div>
+              <div>
+                <Label>الرقم التعريفي من شاشة الدخول على هاتف المستخدم</Label>
+                <Input
+                  value={offlineDeviceId}
+                  onChange={(event) => setOfflineDeviceId(event.target.value.toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 16))}
+                  placeholder="مثال: e6ee32ecce6c477a"
+                  className="mt-1 font-mono text-left"
+                  dir="ltr"
+                  maxLength={16}
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">يفتح المستخدم «أول مرة دون إنترنت؟» وينسخ الرقم الظاهر.</p>
+              </div>
+              <div>
+                <Label>صلاحية الكود للدخول دون إنترنت</Label>
+                <div className="mt-1 grid grid-cols-3 gap-2">
+                  {[7, 30, 90].map((value) => (
+                    <Button key={value} type="button" variant={offlineDays === value ? "default" : "outline"} onClick={() => setOfflineDays(value)}>
+                      {value} يوم
+                    </Button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">إذا كان الاشتراك أقصر، ينتهي الكود معه تلقائياً.</p>
+              </div>
+              <Button onClick={generateOfflineAccess} disabled={offlineBusy || offlineDeviceId.length !== 16} className="w-full bg-gradient-primary text-primary-foreground">
+                {offlineBusy ? "جارٍ إنشاء الكود..." : "إنشاء الكود ورمز QR"}
+              </Button>
+            </div>
+          )}
+          {offlineResult && (
+            <div className="space-y-4 text-center">
+              <img src={offlineResult.qr} alt="رمز QR للدخول دون إنترنت" className="mx-auto w-full max-w-72 rounded-xl border border-border bg-card p-2" />
+              <div>
+                <div className="font-semibold">{offlineResult.email}</div>
+                <div className="mt-1 text-xs text-muted-foreground">صالح إلى {new Date(offlineResult.expiresAt).toLocaleDateString("ar-DZ")}</div>
+              </div>
+              <p className="rounded-lg bg-muted/40 p-3 text-xs leading-6 text-muted-foreground">يعرض المستخدم هذا الرمز أمام كاميرا هاتفه، أو ترسله له كاملاً عبر واتساب ليلصقه. الربط بالحساب يتم مرة واحدة عند أول اتصال.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" onClick={() => copyCode(offlineResult.code)} className="gap-2"><Copy className="h-4 w-4" /> نسخ الكود</Button>
+                <Button asChild className="gap-2 bg-gradient-primary text-primary-foreground">
+                  <a href={`https://wa.me/?text=${encodeURIComponent(`كود الدخول دون إنترنت إلى SAHLAPOS:\n${offlineResult.code}`)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> واتساب</a>
+                </Button>
+              </div>
+              <Button variant="ghost" onClick={() => setOfflineResult(null)} disabled={offlineBusy}>إنشاء كود آخر</Button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

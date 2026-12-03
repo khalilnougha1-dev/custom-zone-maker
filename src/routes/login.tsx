@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { SocialAuthButtons } from "@/components/auth/SocialAuthButtons";
 import { BiometricAuthButton } from "@/components/auth/BiometricAuthButton";
+import { OfflineAccessLogin } from "@/components/auth/OfflineAccessLogin";
 import { supabase } from "@/integrations/supabase/client";
 import { isAppLocked, unlockApp } from "@/lib/biometric-auth";
 import { getDeviceSession } from "@/lib/device-session";
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "تسجيل الدخول | SAHLAPOS" },
-      { name: "description", content: "تسجيل الدخول الآمن إلى تطبيق SAHLAPOS بالبريد أو Google أو بصمة التطبيق." },
+      { name: "description", content: "تسجيل الدخول إلى SAHLAPOS بالبريد أو Google أو البصمة أو كود خاص يعمل أول مرة دون إنترنت." },
       { property: "og:title", content: "تسجيل الدخول | SAHLAPOS" },
       { property: "og:description", content: "تسجيل الدخول الآمن إلى تطبيق SAHLAPOS." },
       { property: "og:type", content: "website" },
@@ -104,6 +105,7 @@ function LoginPage() {
 
             <SocialAuthButtons />
             <BiometricAuthButton autoStartWhenLocked />
+            <OfflineAccessLogin />
 
             <p className="mt-6 text-center text-sm text-muted-foreground">
               {t("auth.noAccount")}{" "}

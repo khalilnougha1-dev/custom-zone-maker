@@ -2,6 +2,7 @@
 import { addSyncLog, describeRequest } from "./sync-log";
 import { answerFromRows, snapshotPlan } from "./offline-snapshot";
 import { keepSessionBody, readStoredSession, tokenExpiresAt } from "./stored-session";
+import { ensureOfflineAccountLinked, getOfflineAccessSession } from "./offline-access";
 // - Reads: network first, saved to device; served from device when offline.
 // - Writes while offline: queued on the device, answered locally, replayed in order when online.
 // Must be imported before the backend client is created (see src/router.tsx).
@@ -80,9 +81,11 @@ function cacheKey(u: URL, method: string, body: string | null) {
   return new Request(k.toString());
 }
 
-function currentSession(): { token: string; uid: string | null } | null {
+function currentSession(): { token: string | null; uid: string | null } | null {
   const s = readStoredSession();
-  return s ? { token: s.access_token, uid: s.user.id } : null;
+  if (s) return { token: s.access_token, uid: s.user.id };
+  const offline = getOfflineAccessSession();
+  return offline ? { token: null, uid: offline.user.id } : null;
 }
 const currentToken = () => currentSession()?.token ?? null;
 
@@ -191,6 +194,21 @@ async function fromCache(u: URL, method: string, body: string | null, h: Record<
       return new Response(JSON.stringify(mergePending(u, data)), { status: hit.status, headers: hit.headers });
     }
   } catch { /* no cache api */ }
+  const offline = !readStoredSession() ? getOfflineAccessSession() : null;
+  if (offline && tableOf(u) === "profiles") {
+    const row = {
+      id: offline.user.id,
+      full_name: null,
+      business_name: null,
+      phone: null,
+      is_active: true,
+      is_banned: false,
+      subscription_status: "active",
+      subscription_expires_at: offline.expires_at ? new Date(offline.expires_at * 1000).toISOString() : null,
+    };
+    const single = (h["accept"] || "").includes("vnd.pgrst.object");
+    return single ? json(row) : json([row]);
+  }
   const single = (h["accept"] || "").includes("vnd.pgrst.object");
   return single ? json(null, 406) : json(method === "HEAD" ? null : mergePending(u, []), 200, { "Content-Range": "*/0" });
 }
@@ -304,6 +322,9 @@ export function installOfflineFetch() {
   };
 
   const go = async () => {
+    if (!readStoredSession()) {
+      try { await ensureOfflineAccountLinked(); } catch { /* retry on the next connection/check */ }
+    }
     const n = await flushFetchQueue();
     if (n) window.dispatchEvent(new CustomEvent("sahlapos-synced", { detail: n }));
     // After reconnecting (or sending changes) pull the latest data; otherwise at most every 10 minutes.
