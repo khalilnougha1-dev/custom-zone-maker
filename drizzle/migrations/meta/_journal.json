@@ -50,6 +50,13 @@
       "when": 1796287147227,
       "tag": "0006_create_offline_access_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796288704217,
+      "tag": "0007_require_active_subscription_more_tables",
+      "breakpoints": true
     }
   ]
 }
