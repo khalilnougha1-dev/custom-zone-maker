@@ -14,6 +14,7 @@ import { BiometricAuthButton } from "@/components/auth/BiometricAuthButton";
 import { OfflineAccessLogin } from "@/components/auth/OfflineAccessLogin";
 import { supabase } from "@/integrations/supabase/client";
 import { isAppLocked, unlockApp } from "@/lib/biometric-auth";
+import { codeRequiredNotice } from "@/lib/offline-access";
 import { getDeviceSession } from "@/lib/device-session";
 
 export const Route = createFileRoute("/login")({
@@ -42,12 +43,14 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [codeRequired, setCodeRequired] = useState(false);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("oauth") === "failed") {
       toast.error("تعذّر إكمال تسجيل الدخول. أعد المحاولة.");
       setShowAccount(true);
     }
+    setCodeRequired(codeRequiredNotice());
     // The account saved on the phone opens the app directly, also offline.
     void getDeviceSession().then((session) => {
       if (session && !isAppLocked()) navigate({ to: "/dashboard", replace: true });
@@ -92,6 +95,12 @@ function LoginPage() {
               <p className="mt-2 text-sm leading-6 text-muted-foreground">أرسل الرقم التعريفي، ثم أدخل الكود الذي يصلك.</p>
             </div>
 
+            {codeRequired && (
+              <p role="alert" className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-center text-sm leading-6 text-destructive">
+                هذا الحساب يدخل بكود التفعيل فقط. أرسل الرقم التعريفي لتحصل على كودك.
+              </p>
+            )}
+
             <div className="mt-6">
               <OfflineAccessLogin />
             </div>
@@ -105,7 +114,7 @@ function LoginPage() {
                 aria-expanded={showAccount}
                 className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
               >
-                لديّ حساب مسبق
+                دخول المسؤول
                 <ChevronDown className={`h-4 w-4 transition-transform ${showAccount ? "rotate-180" : ""}`} />
               </button>
             </div>
@@ -126,12 +135,6 @@ function LoginPage() {
                   </Button>
                 </form>
                 <SocialAuthButtons />
-                <p className="mt-6 text-center text-sm text-muted-foreground">
-                  {t("auth.noAccount")}{" "}
-                  <Link to="/signup" className="font-semibold text-primary hover:underline">
-                    {t("auth.createAccount")}
-                  </Link>
-                </p>
               </div>
             )}
           </div>

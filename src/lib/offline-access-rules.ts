@@ -54,6 +54,14 @@ export function offlineCodeWindow(input: CodeWindowInput): { codeEnd: number; ne
   return { codeEnd: requestedEnd, newSubscriptionEnd: requestedEnd };
 }
 
+/**
+ * Only the admin signs in with an account; every other account enters this phone with an app code.
+ * `isAdmin` is null when the role could not be read (offline, weak network): nobody is put out on a guess.
+ */
+export function accountEntryAllowed(input: { isAdmin: boolean | null; openedByCode: boolean }): boolean {
+  return input.openedByCode || input.isAdmin !== false;
+}
+
 export type PendingLink = { sub: string; email: string };
 export type LinkDecision = "none" | "wait" | "linked" | "wrong_account" | "switched_account";
 

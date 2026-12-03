@@ -2,10 +2,10 @@
 
 ## App code on the first screen and mandatory account link
 
-- [x] First screen shows the phone's ID (copy / send by email) and the code field; existing accounts sign in from a small link (user asked; pending answer on keeping that link).
+- [x] First screen shows the phone's ID (copy / send by email) and the code field; only the admin signs in with an account (user answer); any other account without a code on the phone is put out with a message; sign-up page sends to the first screen.
 - [x] Admin generates a code from the admin panel by email + phone ID; a new email gets an account with the one-day trial; longer periods activate the account until the code ends.
 - [x] Code is checked on the phone without internet, refused on another phone, and the app opens with the account's ID.
-- [x] Mandatory centered Google/Apple link screen for phones opened by a code; waits while offline (pending answer), cannot be closed, refuses a different account.
+- [x] Mandatory centered Google/Apple link screen for phones opened by a code; shown also without internet and the app stays behind it (user answer: link first), cannot be closed, refuses a different account.
 - Checked in a browser: first screen, generating a code for an existing account, refusal on another phone, opening the app with the code, link screen shown/hidden with the connection. Not checked: creating an account for a new email, the real Google/Apple round trip, a real phone or APK.
 
 ## POS Offline document repair

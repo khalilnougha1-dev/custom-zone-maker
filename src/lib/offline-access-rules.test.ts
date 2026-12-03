@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
-import { linkDecision, offlineCodeWindow } from "./offline-access-rules";
+import { accountEntryAllowed, linkDecision, offlineCodeWindow } from "./offline-access-rules";
 
 const DAY = 86_400_000;
 const now = Date.UTC(2026, 11, 3);
@@ -49,5 +49,23 @@ describe("mandatory Google/Apple link", () => {
 
   it("lets the user switch account from the sign-in page", () => {
     assert.equal(linkDecision(pending, { id: "user-2", providers: ["google"] }, false), "switched_account");
+  });
+});
+
+describe("who may enter with an account", () => {
+  it("lets the admin in without a code", () => {
+    assert.equal(accountEntryAllowed({ isAdmin: true, openedByCode: false }), true);
+  });
+
+  it("refuses any other account that has no code on this phone", () => {
+    assert.equal(accountEntryAllowed({ isAdmin: false, openedByCode: false }), false);
+  });
+
+  it("lets an account in on the phone its code opened", () => {
+    assert.equal(accountEntryAllowed({ isAdmin: false, openedByCode: true }), true);
+  });
+
+  it("does not put anyone out while the role cannot be read", () => {
+    assert.equal(accountEntryAllowed({ isAdmin: null, openedByCode: false }), true);
   });
 });

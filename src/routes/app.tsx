@@ -3,7 +3,7 @@ import { createFileRoute, Outlet, redirect, useRouterState } from "@tanstack/rea
 import { isAppLocked } from "@/lib/biometric-auth";
 import { getDeviceSession } from "@/lib/device-session";
 import { DATA_REFRESHED_EVENT } from "@/lib/offline-fetch";
-import { reconcileLinkedAccount } from "@/lib/offline-access";
+import { enforceCodeEntry, reconcileLinkedAccount } from "@/lib/offline-access";
 import { LinkAccountGate } from "@/components/auth/LinkAccountGate";
 
 export const Route = createFileRoute("/app")({
@@ -15,8 +15,8 @@ export const Route = createFileRoute("/app")({
     // The account saved on the phone keeps the app open offline and on weak networks.
     // A session the server ended (sign-out, ban, deletion) is removed by the client on its
     // next token renewal, and then this check sends the user to sign-in.
-    // A device opened by an app code also settles its Google/Apple link here.
-    if (!(await reconcileLinkedAccount(await getDeviceSession()))) throw redirect({ to: "/login" });
+    // Only the admin enters with an account; a device opened by an app code also settles its Google/Apple link here.
+    if (!(await enforceCodeEntry(await reconcileLinkedAccount(await getDeviceSession())))) throw redirect({ to: "/login" });
   },
   component: AppLayout,
 });

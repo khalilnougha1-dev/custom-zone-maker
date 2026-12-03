@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Loader2, ShieldCheck, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ function isNativeApp() {
 
 /**
  * Mandatory screen for a device opened by an app code: the owner links the app to their
- * Google or Apple account. It cannot be closed; it waits while the phone has no internet.
+ * Google or Apple account. It cannot be closed and the app stays behind it until the link is done.
  */
 export function LinkAccountGate() {
   const [pending, setPending] = useState<PendingLink | null>(null);
@@ -40,7 +40,7 @@ export function LinkAccountGate() {
     };
   }, []);
 
-  if (!pending || !online) return null;
+  if (!pending) return null;
 
   const link = async (provider: Provider) => {
     setLoading(provider);
@@ -88,11 +88,17 @@ export function LinkAccountGate() {
           </p>
         )}
 
+        {!online && (
+          <p role="status" className="mt-3 flex items-center justify-center gap-1.5 rounded-xl border border-border bg-muted/50 p-3 text-xs leading-5">
+            <WifiOff className="h-4 w-4 shrink-0" /> اتصل بالإنترنت لإكمال الربط وفتح التطبيق.
+          </p>
+        )}
+
         <div className="mt-5 space-y-3">
           <Button
             type="button"
             onClick={() => link("google")}
-            disabled={loading !== null}
+            disabled={loading !== null || !online}
             className="h-11 w-full gap-2.5 border border-[#747775] bg-[#FFFFFF] px-3 text-sm font-medium text-[#1F1F1F] hover:bg-[#F2F2F2] dark:border-[#8E918F] dark:bg-[#131314] dark:text-[#E3E3E3] dark:hover:bg-[#131314]"
           >
             {loading === "google" ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : (
@@ -108,7 +114,7 @@ export function LinkAccountGate() {
           <Button
             type="button"
             onClick={() => link("apple")}
-            disabled={loading !== null}
+            disabled={loading !== null || !online}
             className="h-11 w-full gap-2.5 bg-[#000000] px-3 text-sm font-medium text-[#FFFFFF] hover:bg-[#000000]/90 dark:bg-[#FFFFFF] dark:text-[#000000] dark:hover:bg-[#FFFFFF]/90"
           >
             {loading === "apple" && <Loader2 className="h-[18px] w-[18px] animate-spin" />}

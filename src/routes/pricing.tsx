@@ -58,7 +58,7 @@ function PricingPage() {
                   ))}
                 </ul>
                 <Button asChild className={`mt-8 w-full ${isPopular ? "bg-gradient-primary" : ""}`} variant={isPopular ? "default" : "outline"}>
-                  <Link to="/signup">{plan === "enterprise" ? t("pricing.contact") : t("pricing.cta")}</Link>
+                  <Link to="/login">{plan === "enterprise" ? t("pricing.contact") : t("pricing.cta")}</Link>
                 </Button>
               </div>
             );

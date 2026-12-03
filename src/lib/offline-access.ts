@@ -1,7 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { bytesToHex, verifyOfflineAccessCode, type OfflineAccessPayload } from "./offline-access-core";
-import { linkDecision, type PendingLink } from "./offline-access-rules";
+import { accountEntryAllowed, linkDecision, type PendingLink } from "./offline-access-rules";
 import { readStoredSession } from "./stored-session";
 
 const STORAGE_KEY = "sahlapos.offline-access";
@@ -9,6 +9,9 @@ const INSTALLATION_KEY = "sahlapos.installation-id";
 const PENDING_LINK_KEY = "sahlapos.link-required";
 const LINK_ATTEMPT_KEY = "sahlapos.link-attempt";
 const LINK_ERROR_KEY = "sahlapos.link-error";
+const CODE_ACCOUNTS_KEY = "sahlapos.code-accounts";
+const ADMIN_ACCOUNT_KEY = "sahlapos.admin-account";
+const CODE_REQUIRED_KEY = "sahlapos.code-required";
 const LINK_ATTEMPT_TTL = 15 * 60_000;
 export const LINK_STATE_EVENT = "sahlapos-link-state";
 
@@ -32,6 +35,7 @@ export function saveOfflineAccess(code: string): OfflineAccessPayload {
   if (!deviceId) throw new Error("storage_unavailable");
   const payload = verifyOfflineAccessCode(code, deviceId);
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ code: code.trim(), payload } satisfies StoredOfflineAccess));
+  rememberCodeAccount(payload.sub);
   // A device opened by a code must later be linked to the owner's Google or Apple account.
   localStorage.setItem(PENDING_LINK_KEY, JSON.stringify({ sub: payload.sub, email: payload.email } satisfies PendingLink));
   return payload;
@@ -68,6 +72,57 @@ export function getOfflineAccessSession(): Session | null {
       created_at: new Date(payload.exp * 1000).toISOString(),
     },
   } as unknown as Session;
+}
+
+function codeAccounts(): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(CODE_ACCOUNTS_KEY) || "[]");
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Accounts an app code opened on this phone; kept after sign-out and after the code ends. */
+function rememberCodeAccount(userId: string) {
+  const list = codeAccounts();
+  if (!list.includes(userId)) localStorage.setItem(CODE_ACCOUNTS_KEY, JSON.stringify([...list, userId].slice(-20)));
+}
+
+/** True for a minute after an account without a code was refused, for the first screen's notice. */
+export function codeRequiredNotice(): boolean {
+  try {
+    return Date.now() - Number(sessionStorage.getItem(CODE_REQUIRED_KEY) || 0) < 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Only the admin enters with an account; any other account needs an app code on this phone.
+ * The role is read from the server and remembered for the admin, so offline opens are not blocked.
+ */
+export async function enforceCodeEntry(session: Session | null): Promise<Session | null> {
+  if (!session?.access_token || typeof localStorage === "undefined") return session;
+  const userId = session.user.id;
+  const openedByCode = codeAccounts().includes(userId);
+  let isAdmin: boolean | null = localStorage.getItem(ADMIN_ACCOUNT_KEY) === userId ? true : null;
+  if (!openedByCode && isAdmin === null && navigator.onLine) {
+    try {
+      const result = await Promise.race([
+        supabase.from("user_roles").select("role").eq("user_id", userId),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
+      ]);
+      if (result && !result.error) {
+        isAdmin = (result.data || []).some((row) => row.role === "admin" || row.role === "super_admin");
+        if (isAdmin) localStorage.setItem(ADMIN_ACCOUNT_KEY, userId);
+      }
+    } catch { /* role unknown: decided on a later open */ }
+  }
+  if (accountEntryAllowed({ isAdmin, openedByCode })) return session;
+  try { sessionStorage.setItem(CODE_REQUIRED_KEY, String(Date.now())); } catch { /* message is optional */ }
+  await supabase.auth.signOut({ scope: "local" });
+  return null;
 }
 
 let keepOnSignOut = false;

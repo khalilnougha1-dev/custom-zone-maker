@@ -26,3 +26,4 @@
 - App-code period and subscription effect come only from `offlineCodeWindow`, the Google/Apple link outcome only from `linkDecision` (`src/lib/offline-access-rules.ts`); admin dialog, server and tests must agree.
 - A session opened by an app code has no access token: code that reads the account row to lock or sign out must branch on `app_metadata.provider === "offline-access"`, or first-time offline users are locked out.
 - Settle the mandatory link in the `/app` guard with `reconcileLinkedAccount`; another account is refused there because queued offline work belongs to the code's account.
+- Only admins enter with an account: `enforceCodeEntry` in the `/app` guard refuses others lacking an app code, never on an unread role.
