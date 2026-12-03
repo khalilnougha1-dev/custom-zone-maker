@@ -1,9 +1,16 @@
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { bytesToHex, verifyOfflineAccessCode, type OfflineAccessPayload } from "./offline-access-core";
+import { linkDecision, type PendingLink } from "./offline-access-rules";
+import { readStoredSession } from "./stored-session";
 
 const STORAGE_KEY = "sahlapos.offline-access";
 const INSTALLATION_KEY = "sahlapos.installation-id";
+const PENDING_LINK_KEY = "sahlapos.link-required";
+const LINK_ATTEMPT_KEY = "sahlapos.link-attempt";
+const LINK_ERROR_KEY = "sahlapos.link-error";
+const LINK_ATTEMPT_TTL = 15 * 60_000;
+export const LINK_STATE_EVENT = "sahlapos-link-state";
 
 export function getInstallationId(): string {
   if (typeof localStorage === "undefined") return "";
@@ -25,6 +32,8 @@ export function saveOfflineAccess(code: string): OfflineAccessPayload {
   if (!deviceId) throw new Error("storage_unavailable");
   const payload = verifyOfflineAccessCode(code, deviceId);
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ code: code.trim(), payload } satisfies StoredOfflineAccess));
+  // A device opened by a code must later be linked to the owner's Google or Apple account.
+  localStorage.setItem(PENDING_LINK_KEY, JSON.stringify({ sub: payload.sub, email: payload.email } satisfies PendingLink));
   return payload;
 }
 
@@ -61,8 +70,92 @@ export function getOfflineAccessSession(): Session | null {
   } as unknown as Session;
 }
 
+let keepOnSignOut = false;
+
 export function clearOfflineAccess() {
-  if (typeof localStorage !== "undefined") localStorage.removeItem(STORAGE_KEY);
+  if (typeof localStorage === "undefined" || keepOnSignOut) return;
+  for (const key of [STORAGE_KEY, PENDING_LINK_KEY, LINK_ATTEMPT_KEY]) localStorage.removeItem(key);
+}
+
+export function readPendingLink(): PendingLink | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(PENDING_LINK_KEY) || "null") as PendingLink | null;
+    return value?.sub && value.email ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+type LinkAttempt = { at: number; previous: { access_token: string; refresh_token: string } | null };
+
+function readLinkAttempt(): LinkAttempt | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(LINK_ATTEMPT_KEY) || "null") as LinkAttempt | null;
+    return value && Date.now() - value.at < LINK_ATTEMPT_TTL ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Call right before opening Google/Apple from the mandatory link screen. */
+export function beginLinkAttempt() {
+  const current = readStoredSession();
+  const attempt: LinkAttempt = {
+    at: Date.now(),
+    previous: current ? { access_token: current.access_token, refresh_token: current.refresh_token } : null,
+  };
+  localStorage.setItem(LINK_ATTEMPT_KEY, JSON.stringify(attempt));
+  sessionStorage.removeItem(LINK_ERROR_KEY);
+}
+
+/** The email the user must link with, set when another account was chosen by mistake. */
+export function readLinkError(): string | null {
+  try { return sessionStorage.getItem(LINK_ERROR_KEY); } catch { return null; }
+}
+
+function sessionProviders(session: Session): string[] {
+  const meta = session.user.app_metadata as { provider?: string; providers?: string[] } | undefined;
+  const identities = (session.user.identities || []).map((identity) => identity.provider);
+  return [...(meta?.providers || []), ...(meta?.provider ? [meta.provider] : []), ...identities];
+}
+
+/**
+ * Settle the mandatory Google/Apple link for a device opened by an app code.
+ * The link is done only when the same account now has Google or Apple; another account chosen
+ * on the link screen is refused and the previous access restored, so queued work keeps its owner.
+ */
+export async function reconcileLinkedAccount(session: Session | null): Promise<Session | null> {
+  const pending = readPendingLink();
+  if (!pending) return session;
+  const real = session?.access_token ? session : null;
+  const attempt = readLinkAttempt();
+  const decision = linkDecision(pending, real ? { id: real.user.id, providers: sessionProviders(real) } : null, Boolean(attempt));
+  if (decision === "linked") {
+    localStorage.removeItem(PENDING_LINK_KEY);
+    localStorage.removeItem(LINK_ATTEMPT_KEY);
+    window.dispatchEvent(new Event(LINK_STATE_EVENT));
+    return session;
+  }
+  if (decision === "switched_account") {
+    clearOfflineAccess();
+    return session;
+  }
+  if (decision !== "wrong_account") return session;
+
+  localStorage.removeItem(LINK_ATTEMPT_KEY);
+  try { sessionStorage.setItem(LINK_ERROR_KEY, pending.email); } catch { /* shown without the hint */ }
+  let restored: Session | null = null;
+  if (attempt?.previous) {
+    const { data } = await supabase.auth.setSession(attempt.previous);
+    if (data.session?.user.id === pending.sub) restored = data.session;
+  }
+  if (!restored) {
+    keepOnSignOut = true;
+    try { await supabase.auth.signOut({ scope: "local" }); } finally { keepOnSignOut = false; }
+  }
+  window.dispatchEvent(new Event(LINK_STATE_EVENT));
+  return restored ?? getOfflineAccessSession();
 }
 
 let linking: Promise<Session | null> | null = null;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Camera, Check, Copy, KeyRound, Loader2, ScanLine, WifiOff } from "lucide-react";
+import { Camera, Check, Copy, KeyRound, Loader2, Mail, ScanLine, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,42 +13,41 @@ import {
   saveOfflineAccess,
 } from "@/lib/offline-access";
 
+const ADMIN_EMAIL = "contact@sahlapay.dz";
+
+/** First screen of the app: this phone's ID to send to the admin, and the code he sends back. */
 export function OfflineAccessLogin() {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [deviceId, setDeviceId] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    setDeviceId(getInstallationId());
-    if (!navigator.onLine) setOpen(true);
-  }, []);
+  useEffect(() => { setDeviceId(getInstallationId()); }, []);
 
   const copyDeviceId = async () => {
     await navigator.clipboard.writeText(deviceId);
     setCopied(true);
-    toast.success("تم نسخ رقم الهاتف التعريفي");
+    toast.success("تم نسخ الرقم التعريفي");
     window.setTimeout(() => setCopied(false), 1500);
   };
 
+  const mailHref = `mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent("طلب كود تفعيل SAHLAPOS")}&body=${encodeURIComponent(
+    `مرحباً، أريد كود تفعيل تطبيق SAHLAPOS.\nالرقم التعريفي: ${deviceId}`,
+  )}`;
+
   const submit = async () => {
-    if (!code.trim()) return toast.error("أدخل كود الدخول أو امسح رمز QR");
+    if (!code.trim()) return toast.error("أدخل كود التفعيل أو امسح رمز QR");
     setBusy(true);
     try {
       saveOfflineAccess(code);
-      let linked = false;
       if (navigator.onLine) {
-        try {
-          linked = Boolean(await ensureOfflineAccountLinked());
-        } catch {
-          // The verified code still opens this device offline; linking retries on reconnect.
-        }
+        // The verified code opens this device even when this fails; it retries on reconnect.
+        await ensureOfflineAccountLinked().catch(() => null);
       }
       unlockApp();
-      toast.success(linked ? "تم ربط الحساب وتحميل بياناته" : "تم فتح التطبيق؛ سيُربط الحساب تلقائياً عند توفر الإنترنت");
+      toast.success("تم تفعيل التطبيق");
       navigate({ to: "/app", replace: true });
     } catch (error) {
       toast.error(offlineAccessErrorMessage(error));
@@ -58,53 +57,56 @@ export function OfflineAccessLogin() {
   };
 
   return (
-    <div className="mt-5 rounded-xl border border-primary/20 bg-primary/5 p-3">
-      <Button type="button" variant="ghost" className="h-auto w-full justify-start gap-2 px-1 text-right" onClick={() => setOpen((value) => !value)}>
-        <KeyRound className="h-5 w-5 shrink-0 text-primary" />
-        <span className="flex-1">
-          <span className="block font-semibold">أول مرة دون إنترنت؟</span>
-          <span className="block text-xs font-normal text-muted-foreground">ادخل بكود خاص يمنحه لك المسؤول</span>
-        </span>
-        <WifiOff className="h-4 w-4 text-muted-foreground" />
-      </Button>
-
-      {open && (
-        <div className="mt-3 space-y-3 border-t border-border/60 pt-3">
-          <div>
-            <div className="mb-1 text-xs text-muted-foreground">أرسل هذا الرقم للمسؤول ليصنع كوداً خاصاً بهذا الهاتف</div>
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
-              <code dir="ltr" className="flex-1 text-left text-sm font-bold tracking-wider">{deviceId || "..."}</code>
-              <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={copyDeviceId} disabled={!deviceId} aria-label="نسخ الرقم التعريفي">
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-          <Textarea
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            placeholder="الصق كود الدخول هنا"
-            aria-label="كود الدخول دون إنترنت"
-            dir="ltr"
-            className="min-h-20 resize-none break-all text-left font-mono text-xs"
-            disabled={busy}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" onClick={() => setScanning(true)} disabled={busy} className="gap-2">
-              <ScanLine className="h-4 w-4" /> مسح QR
-            </Button>
-            <Button type="button" onClick={submit} disabled={busy || !code.trim()} className="gap-2 bg-gradient-primary text-primary-foreground">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-              {busy ? "جارٍ التحقق" : "فتح التطبيق"}
-            </Button>
-          </div>
-          <p className="text-center text-[11px] leading-5 text-muted-foreground">الكود مخصص لهذا الهاتف فقط. لا تطلب البريد أو Google حتى يعود الإنترنت.</p>
+    <div className="space-y-5">
+      <section aria-labelledby="device-id-title" className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-primary text-xs font-bold text-primary-foreground">1</span>
+          <h2 id="device-id-title" className="text-sm font-bold">الرقم التعريفي لهذا الهاتف</h2>
         </div>
-      )}
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-3">
+          <code dir="ltr" data-testid="device-id" className="min-w-0 flex-1 truncate text-center text-lg font-bold tracking-widest">{deviceId || "..."}</code>
+          <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0" onClick={copyDeviceId} disabled={!deviceId} aria-label="نسخ الرقم التعريفي">
+            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          </Button>
+        </div>
+        <Button asChild variant="outline" className="mt-3 h-11 w-full gap-2">
+          <a href={mailHref}><Mail className="h-4 w-4" /> إرسال الرقم بالبريد الإلكتروني</a>
+        </Button>
+        <p className="mt-2 text-center text-[11px] leading-5 text-muted-foreground">أرسل الرقم من بريدك، وسيصلك كود خاص بهذا الهاتف.</p>
+      </section>
+
+      <section aria-labelledby="code-title" className="rounded-2xl border border-border/60 bg-card p-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-primary text-xs font-bold text-primary-foreground">2</span>
+          <h2 id="code-title" className="text-sm font-bold">كود التفعيل</h2>
+        </div>
+        <Textarea
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+          placeholder="الصق الكود الذي وصلك هنا"
+          aria-label="كود التفعيل"
+          dir="ltr"
+          className="mt-3 min-h-24 resize-none break-all text-left font-mono text-xs"
+          disabled={busy}
+        />
+        <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+          <Button type="button" variant="outline" onClick={() => setScanning(true)} disabled={busy} className="h-11 gap-2">
+            <ScanLine className="h-4 w-4" /> مسح QR
+          </Button>
+          <Button type="button" onClick={submit} disabled={busy || !code.trim()} className="h-11 gap-2 bg-gradient-primary text-primary-foreground">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+            {busy ? "جارٍ التحقق" : "فتح التطبيق"}
+          </Button>
+        </div>
+        <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] leading-5 text-muted-foreground">
+          <WifiOff className="h-3.5 w-3.5 shrink-0" /> يعمل الكود دون إنترنت، وهو صالح لهذا الهاتف فقط.
+        </p>
+      </section>
 
       <Dialog open={scanning} onOpenChange={setScanning}>
         <DialogContent dir="rtl" className="z-[80] max-w-md">
-          <DialogTitle>مسح كود الدخول</DialogTitle>
-          <DialogDescription>وجّه الكاميرا إلى رمز QR الذي يعرضه المسؤول.</DialogDescription>
+          <DialogTitle>مسح كود التفعيل</DialogTitle>
+          <DialogDescription>وجّه الكاميرا إلى رمز QR الذي أرسله المسؤول.</DialogDescription>
           {scanning && <QrScanner onScan={(value) => { setCode(value); setScanning(false); toast.success("تم قراءة الكود"); }} />}
         </DialogContent>
       </Dialog>

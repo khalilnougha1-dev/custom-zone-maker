@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { z } from "zod";
-import { Sparkles } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "تسجيل الدخول | SAHLAPOS" },
-      { name: "description", content: "تسجيل الدخول إلى SAHLAPOS بالبريد أو Google أو البصمة أو كود خاص يعمل أول مرة دون إنترنت." },
+      { name: "description", content: "فعّل تطبيق SAHLAPOS بكود خاص بهاتفك يعمل دون إنترنت، أو ادخل بحسابك." },
       { property: "og:title", content: "تسجيل الدخول | SAHLAPOS" },
       { property: "og:description", content: "تسجيل الدخول الآمن إلى تطبيق SAHLAPOS." },
       { property: "og:type", content: "website" },
@@ -41,10 +41,12 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("oauth") === "failed") {
       toast.error("تعذّر إكمال تسجيل الدخول. أعد المحاولة.");
+      setShowAccount(true);
     }
     // The account saved on the phone opens the app directly, also offline.
     void getDeviceSession().then((session) => {
@@ -72,7 +74,7 @@ function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen bg-gradient-mesh">
+    <div className="flex min-h-screen bg-aurora">
       <div className="flex w-full flex-col">
         <header className="flex items-center justify-between p-4">
           <Link to="/" className="flex items-center gap-2">
@@ -82,37 +84,56 @@ function LoginPage() {
           <LanguageSwitcher />
         </header>
 
-        <div className="flex flex-1 items-center justify-center px-4 py-8">
-          <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card p-8 shadow-elegant">
+        <div className="flex flex-1 items-center justify-center px-4 py-6">
+          <div className="w-full max-w-md rounded-3xl border border-border/60 bg-card/90 p-5 shadow-elegant backdrop-blur-md sm:p-8">
             <div className="text-center">
-              <h1 className="text-2xl font-bold">{t("auth.loginTitle")}</h1>
-              <p className="mt-2 text-sm text-muted-foreground">{t("auth.loginSubtitle")}</p>
+              <BrandLogo className="mx-auto h-20 w-20 icon-3d" />
+              <h1 className="mt-4 text-2xl font-bold">تفعيل التطبيق</h1>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">أرسل الرقم التعريفي، ثم أدخل الكود الذي يصلك.</p>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-8 space-y-4">
-              <div>
-                <Label htmlFor="email">{t("auth.email")}</Label>
-                <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" />
-              </div>
-              <div>
-                <Label htmlFor="password">{t("auth.password")}</Label>
-                <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5" />
-              </div>
-              <Button type="submit" disabled={loading} className="w-full bg-gradient-primary h-11">
-                {loading ? t("auth.loading") : t("auth.login")}
-              </Button>
-            </form>
+            <div className="mt-6">
+              <OfflineAccessLogin />
+            </div>
 
-            <SocialAuthButtons />
             <BiometricAuthButton autoStartWhenLocked />
-            <OfflineAccessLogin />
 
-            <p className="mt-6 text-center text-sm text-muted-foreground">
-              {t("auth.noAccount")}{" "}
-              <Link to="/signup" className="font-semibold text-primary hover:underline">
-                {t("auth.createAccount")}
-              </Link>
-            </p>
+            <div className="mt-5 border-t border-border/60 pt-4 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAccount((value) => !value)}
+                aria-expanded={showAccount}
+                className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+              >
+                لديّ حساب مسبق
+                <ChevronDown className={`h-4 w-4 transition-transform ${showAccount ? "rotate-180" : ""}`} />
+              </button>
+            </div>
+
+            {showAccount && (
+              <div className="mt-4">
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <Label htmlFor="email">{t("auth.email")}</Label>
+                    <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" />
+                  </div>
+                  <div>
+                    <Label htmlFor="password">{t("auth.password")}</Label>
+                    <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5" />
+                  </div>
+                  <Button type="submit" disabled={loading} className="h-11 w-full bg-gradient-primary">
+                    {loading ? t("auth.loading") : t("auth.login")}
+                  </Button>
+                </form>
+                <SocialAuthButtons />
+                <p className="mt-6 text-center text-sm text-muted-foreground">
+                  {t("auth.noAccount")}{" "}
+                  <Link to="/signup" className="font-semibold text-primary hover:underline">
+                    {t("auth.createAccount")}
+                  </Link>
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -1,12 +1,12 @@
 # Barcode scan sweep
 
-## First-time offline account access
+## App code on the first screen and mandatory account link
 
-- [ ] Let an admin issue a device-bound, expiring offline access code for an existing account and show it as QR/text.
-- [ ] Verify that code entirely on the phone, open the same account ID without internet, and keep email/Google sign-in for online use.
-- [ ] Exchange the code once when internet returns, establish the real account session, then send queued work and download fresh data.
-- [ ] Test signature, device, expiry and one-time-exchange rules; verify first-time offline entry and later account linking without saving business transactions.
-
+- [x] First screen shows the phone's ID (copy / send by email) and the code field; existing accounts sign in from a small link (user asked; pending answer on keeping that link).
+- [x] Admin generates a code from the admin panel by email + phone ID; a new email gets an account with the one-day trial; longer periods activate the account until the code ends.
+- [x] Code is checked on the phone without internet, refused on another phone, and the app opens with the account's ID.
+- [x] Mandatory centered Google/Apple link screen for phones opened by a code; waits while offline (pending answer), cannot be closed, refuses a different account.
+- Checked in a browser: first screen, generating a code for an existing account, refusal on another phone, opening the app with the code, link screen shown/hidden with the connection. Not checked: creating an account for a new email, the real Google/Apple round trip, a real phone or APK.
 
 ## POS Offline document repair
 

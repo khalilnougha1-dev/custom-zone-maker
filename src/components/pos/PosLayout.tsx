@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { readOfflineAccess } from "@/lib/offline-access";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CalculatorDialog } from "@/components/pos/CalculatorDialog";
@@ -59,6 +60,17 @@ export function PosLayout({ title, children, actions }: { title: string; childre
 
   useEffect(() => {
     if (!user) { setShowActivate(false); return; }
+    if ((user.app_metadata as { provider?: string } | undefined)?.provider === "offline-access") {
+      // Opened by an app code and the account is not reachable yet: the signed code carries
+      // the period, so the account's row is not needed (and cannot be read) to decide the lock.
+      const end = (readOfflineAccess()?.payload.exp ?? 0) * 1000;
+      const days = Math.ceil((end - Date.now()) / 86400000);
+      setBanned(false);
+      setLocked(days <= 0);
+      setExpiryInfo(days <= 7 ? { daysLeft: days, isExpired: days <= 0 } : null);
+      setShowActivate(days <= 0);
+      return;
+    }
     let cancelled = false;
     (async () => {
       const { data, error } = await supabase

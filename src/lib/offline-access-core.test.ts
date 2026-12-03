@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
+import { strict as assert } from "node:assert";
 import { p256 } from "@noble/curves/nist.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
@@ -24,12 +25,12 @@ const payload: OfflineAccessPayload = {
 const code = signOfflineAccessCode(payload, secretKey);
 
 function expectCodeError(codeToCheck: string, device: string, message: string, now?: number) {
-  expect(() => verifyOfflineAccessCode(codeToCheck, device, publicKeyHex, now)).toThrow(message);
+  assert.throws(() => verifyOfflineAccessCode(codeToCheck, device, publicKeyHex, now), { message: message });
 }
 
 describe("offline access codes", () => {
   it("verifies a valid signed code on its own device without network", () => {
-    expect(verifyOfflineAccessCode(code, payload.dev, publicKeyHex)).toEqual(payload);
+    assert.deepEqual(verifyOfflineAccessCode(code, payload.dev, publicKeyHex), payload);
   });
 
   it("rejects the same code on another device", () => {
@@ -56,8 +57,8 @@ describe("offline access codes", () => {
       redeemed_at: null,
       revoked_at: null,
     };
-    expect(offlineAccessRecordError(record, payload, digest)).toBeNull();
-    expect(offlineAccessRecordError({ ...record, redeemed_at: new Date().toISOString() }, payload, digest)).toBe("code_already_used");
+    assert.equal(offlineAccessRecordError(record, payload, digest), null);
+    assert.equal(offlineAccessRecordError({ ...record, redeemed_at: new Date().toISOString() }, payload, digest), "code_already_used");
   });
 
   it("rejects a revoked code and a code whose stored hash differs", () => {
@@ -71,7 +72,7 @@ describe("offline access codes", () => {
       redeemed_at: null,
       revoked_at: null,
     };
-    expect(offlineAccessRecordError({ ...record, revoked_at: new Date().toISOString() }, payload, digest)).toBe("code_revoked");
-    expect(offlineAccessRecordError(record, payload, "different")).toBe("invalid_code");
+    assert.equal(offlineAccessRecordError({ ...record, revoked_at: new Date().toISOString() }, payload, digest), "code_revoked");
+    assert.equal(offlineAccessRecordError(record, payload, "different"), "invalid_code");
   });
 });

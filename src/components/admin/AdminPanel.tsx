@@ -48,7 +48,8 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
   const [accountBusy, setAccountBusy] = useState(false);
   const [offlineUser, setOfflineUser] = useState<any | null>(null);
   const [offlineDeviceId, setOfflineDeviceId] = useState("");
-  const [offlineDays, setOfflineDays] = useState(30);
+  const [offlineDays, setOfflineDays] = useState(1);
+  const [offlineEmail, setOfflineEmail] = useState("");
   const [offlineBusy, setOfflineBusy] = useState(false);
   const [offlineResult, setOfflineResult] = useState<{ code: string; qr: string; expiresAt: string; email: string } | null>(null);
   const setUserBan = useServerFn(adminSetUserBan);
@@ -166,21 +167,31 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
   const openOfflineAccess = (u: any) => {
     setOfflineUser(u);
     setOfflineDeviceId("");
-    setOfflineDays(30);
+    setOfflineEmail("");
+    setOfflineDays(1);
     setOfflineResult(null);
   };
 
   const generateOfflineAccess = async () => {
     if (!offlineUser || !/^[0-9a-f]{16}$/.test(offlineDeviceId)) {
-      return toast.error("أدخل الرقم التعريفي الظاهر في شاشة الدخول على هاتف المستخدم");
+      return toast.error("أدخل الرقم التعريفي الظاهر في الشاشة الأولى على هاتف المستخدم");
+    }
+    const email = offlineEmail.trim().toLowerCase();
+    if (!offlineUser.id && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return toast.error("أدخل البريد الذي أرسل منه المستخدم رقمه التعريفي");
     }
     setOfflineBusy(true);
     try {
-      const result = await issueOfflineAccess({ data: { userId: offlineUser.id, deviceId: offlineDeviceId, days: offlineDays } });
+      const result = await issueOfflineAccess({
+        data: offlineUser.id
+          ? { userId: offlineUser.id, deviceId: offlineDeviceId, days: offlineDays }
+          : { email, deviceId: offlineDeviceId, days: offlineDays },
+      });
       const QRCode = await import("qrcode");
       const qr = await QRCode.toDataURL(result.code, { width: 320, margin: 1, errorCorrectionLevel: "M" });
       setOfflineResult({ ...result, qr });
-      toast.success("تم إنشاء كود الدخول الخاص بالهاتف");
+      toast.success(result.created ? "تم إنشاء الحساب والكود الخاص بالهاتف" : "تم إنشاء الكود الخاص بالهاتف");
+      load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذّر إنشاء الكود");
     } finally {
@@ -350,6 +361,10 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
         </div>
       </div>
 
+      <Button onClick={() => openOfflineAccess({})} className="mb-4 h-12 w-full gap-2 bg-gradient-primary text-primary-foreground">
+        <KeyRound className="h-4 w-4" /> توليد كود تطبيق لهاتف
+      </Button>
+
       <Tabs defaultValue="codes" className="w-full" dir="rtl">
         <TabsList className="grid w-full grid-cols-5 mb-4">
           <TabsTrigger value="codes" className="gap-1 text-xs"><KeyRound className="h-3 w-3" /> الرموز</TabsTrigger>
@@ -498,7 +513,7 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
                   </div>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => openOfflineAccess(u)} className="mb-2 w-full gap-2">
-                  <KeyRound className="h-3 w-3" /> كود دخول دون إنترنت
+                  <KeyRound className="h-3 w-3" /> كود تطبيق لهاتف
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => giveTrialDay(u)} className="mb-2 w-full">
                   يوم تجريبي فقط (ثم يُغلق)
@@ -621,16 +636,33 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
 
       <Dialog open={!!offlineUser} onOpenChange={(open) => { if (!open && !offlineBusy) { setOfflineUser(null); setOfflineResult(null); } }}>
         <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto">
-          <DialogHeader><DialogTitle>كود دخول دون إنترنت</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>كود التطبيق</DialogTitle></DialogHeader>
           {offlineUser && !offlineResult && (
             <div className="space-y-4">
-              <div className="rounded-lg bg-muted/40 p-3 text-sm">
-                <div className="font-semibold">{offlineUser.full_name || offlineUser.business_name || "المستخدم"}</div>
-                <div className="mt-1 text-xs text-muted-foreground">يُربط الكود بهذا الحساب وبالهاتف المحدد فقط، ولا يلغي مدة الاشتراك.</div>
-              </div>
+              {offlineUser.id ? (
+                <div className="rounded-lg bg-muted/40 p-3 text-sm">
+                  <div className="font-semibold">{offlineUser.full_name || offlineUser.business_name || "المستخدم"}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">يُربط الكود بهذا الحساب وبالهاتف المحدد فقط.</div>
+                </div>
+              ) : (
+                <div>
+                  <Label htmlFor="offline-email">بريد المستخدم</Label>
+                  <Input
+                    id="offline-email"
+                    type="email"
+                    value={offlineEmail}
+                    onChange={(event) => setOfflineEmail(event.target.value)}
+                    placeholder="user@gmail.com"
+                    className="mt-1 text-left"
+                    dir="ltr"
+                  />
+                  <p className="mt-1 text-[11px] text-muted-foreground">البريد الذي أرسل منه رقمه التعريفي. إن لم يكن له حساب يُنشأ تلقائياً.</p>
+                </div>
+              )}
               <div>
-                <Label>الرقم التعريفي من شاشة الدخول على هاتف المستخدم</Label>
+                <Label htmlFor="offline-device">الرقم التعريفي للهاتف</Label>
                 <Input
+                  id="offline-device"
                   value={offlineDeviceId}
                   onChange={(event) => setOfflineDeviceId(event.target.value.toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 16))}
                   placeholder="مثال: e6ee32ecce6c477a"
@@ -638,36 +670,41 @@ export function AdminPanel({ Layout, layoutTitle = "لوحة المسؤول" }: 
                   dir="ltr"
                   maxLength={16}
                 />
-                <p className="mt-1 text-[11px] text-muted-foreground">يفتح المستخدم «أول مرة دون إنترنت؟» وينسخ الرقم الظاهر.</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">الرقم الظاهر في الشاشة الأولى للتطبيق على هاتف المستخدم.</p>
               </div>
               <div>
-                <Label>صلاحية الكود للدخول دون إنترنت</Label>
-                <div className="mt-1 grid grid-cols-3 gap-2">
-                  {[7, 30, 90].map((value) => (
+                <Label>مدة الكود</Label>
+                <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {[1, 30, 90, 365].map((value) => (
                     <Button key={value} type="button" variant={offlineDays === value ? "default" : "outline"} onClick={() => setOfflineDays(value)}>
-                      {value} يوم
+                      {value === 1 ? "يوم تجريبي" : `${value} يوم`}
                     </Button>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">إذا كان الاشتراك أقصر، ينتهي الكود معه تلقائياً.</p>
+                <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                  اليوم التجريبي يُغلق التطبيق بعده حتى تولّد كوداً جديداً. المدد الأطول تفعّل اشتراك الحساب حتى نهاية الكود.
+                </p>
               </div>
-              <Button onClick={generateOfflineAccess} disabled={offlineBusy || offlineDeviceId.length !== 16} className="w-full bg-gradient-primary text-primary-foreground">
+              <Button onClick={generateOfflineAccess} disabled={offlineBusy || offlineDeviceId.length !== 16 || (!offlineUser.id && !offlineEmail.trim())} className="w-full bg-gradient-primary text-primary-foreground">
                 {offlineBusy ? "جارٍ إنشاء الكود..." : "إنشاء الكود ورمز QR"}
               </Button>
             </div>
           )}
           {offlineResult && (
             <div className="space-y-4 text-center">
-              <img src={offlineResult.qr} alt="رمز QR للدخول دون إنترنت" className="mx-auto w-full max-w-72 rounded-xl border border-border bg-card p-2" />
+              <img src={offlineResult.qr} alt="رمز QR لكود التطبيق" className="mx-auto w-full max-w-72 rounded-xl border border-border bg-card p-2" />
               <div>
                 <div className="font-semibold">{offlineResult.email}</div>
-                <div className="mt-1 text-xs text-muted-foreground">صالح إلى {new Date(offlineResult.expiresAt).toLocaleDateString("ar-DZ")}</div>
+                <div className="mt-1 text-xs text-muted-foreground">صالح إلى {new Date(offlineResult.expiresAt).toLocaleString("ar-DZ", { dateStyle: "medium", timeStyle: "short" })}</div>
               </div>
-              <p className="rounded-lg bg-muted/40 p-3 text-xs leading-6 text-muted-foreground">يعرض المستخدم هذا الرمز أمام كاميرا هاتفه، أو ترسله له كاملاً عبر واتساب ليلصقه. الربط بالحساب يتم مرة واحدة عند أول اتصال.</p>
+              <p className="rounded-lg bg-muted/40 p-3 text-xs leading-6 text-muted-foreground">أرسل الكود كاملاً إلى المستخدم ليلصقه في الشاشة الأولى، أو يمسح رمز QR بكاميرا هاتفه. الكود يعمل على هاتفه فقط.</p>
+              <Button asChild className="w-full gap-2 bg-gradient-primary text-primary-foreground">
+                <a href={`mailto:${offlineResult.email}?subject=${encodeURIComponent("كود تفعيل SAHLAPOS")}&body=${encodeURIComponent(`كود تفعيل تطبيق SAHLAPOS الخاص بهاتفك:\n\n${offlineResult.code}`)}`}><Send className="h-4 w-4" /> إرسال الكود إلى بريده</a>
+              </Button>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" onClick={() => copyCode(offlineResult.code)} className="gap-2"><Copy className="h-4 w-4" /> نسخ الكود</Button>
-                <Button asChild className="gap-2 bg-gradient-primary text-primary-foreground">
-                  <a href={`https://wa.me/?text=${encodeURIComponent(`كود الدخول دون إنترنت إلى SAHLAPOS:\n${offlineResult.code}`)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> واتساب</a>
+                <Button asChild variant="outline" className="gap-2">
+                  <a href={`https://wa.me/?text=${encodeURIComponent(`كود تفعيل SAHLAPOS:\n${offlineResult.code}`)}`} target="_blank" rel="noreferrer"><MessageCircle className="h-4 w-4" /> واتساب</a>
                 </Button>
               </div>
               <Button variant="ghost" onClick={() => setOfflineResult(null)} disabled={offlineBusy}>إنشاء كود آخر</Button>
